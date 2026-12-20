@@ -1,0 +1,65 @@
+name: Publier Koalaplan
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: release
+env:
+  EXE: Programs\koalaplan\Koalaplan.exe
+jobs:
+  build:
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      new: ${{ steps.v.outputs.new }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - id: v
+        shell: bash
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          V=$(node -p "require('./package.json').version")
+          grep -q "APP_VERSION = '$V'" src/app.js
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          if gh release view "v$V" >/dev/null 2>&1; then echo "new=false" >> "$GITHUB_OUTPUT"; else echo "new=true" >> "$GITHUB_OUTPUT"; fi
+      - run: npm ci
+      - run: npx electron-builder --win --x64 --publish never
+      - name: Installer sur Windows
+        run: |
+          Start-Process -Wait "dist\Koalaplan-Setup-${{ steps.v.outputs.version }}.exe" /S
+          if (!(Test-Path "$env:LOCALAPPDATA\$env:EXE")) { exit 1 }
+      - name: Tester l'appli installee
+        env: { SHOTS: shots }
+        run: |
+          node tests/base.cjs "$env:LOCALAPPDATA\$env:EXE"; if ($LASTEXITCODE) { exit 1 }
+          node tests/decoupe.cjs "$env:LOCALAPPDATA\$env:EXE"; if ($LASTEXITCODE) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: captures, path: shots, if-no-files-found: ignore }
+      - name: Publier
+        if: steps.v.outputs.new == 'true'
+        shell: bash
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          V=${{ steps.v.outputs.version }}
+          gh release create "v$V" "dist/Koalaplan-Setup-$V.exe" "dist/Koalaplan-Setup-$V.exe.blockmap" dist/latest.yml --target "$GITHUB_SHA" --title "Koalaplan $V" --notes "Koalaplan $V pour Windows"
+  maj:
+    needs: build
+    if: needs.build.outputs.new == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Installer une fausse vieille version
+        run: |
+          npm version 0.9.0 --no-git-tag-version
+          npx electron-builder --win --x64 --publish never
+          Start-Process -Wait dist\Koalaplan-Setup-0.9.0.exe /S
+      - name: Verifier la mise a jour automatique
+        run: node tests/maj.cjs "$env:LOCALAPPDATA\$env:EXE" ${{ needs.build.outputs.version }}

@@ -1,0 +1,73 @@
+{
+  "name": "koalaplan",
+  "productName": "Koalaplan",
+  "version": "1.2.0",
+  "description": "Plans d'architecture 2D vus de dessus",
+  "author": "Thomas",
+  "main": "main.js",
+  "private": true,
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "playwright-core": "^1.66.1"
+  },
+  "scripts": {
+    "dist": "electron-builder --win --x64"
+  },
+  "build": {
+    "appId": "fr.koala.koalaplan",
+    "productName": "Koalaplan",
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**/*"
+    ],
+    "compression": "maximum",
+    "electronLanguages": [
+      "fr",
+      "en-US"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.png"
+    },
+    "fileAssociations": [
+      {
+        "ext": "koaplan",
+        "name": "Plan Koalaplan",
+        "role": "Editor"
+      }
+    ],
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Koalaplan",
+      "artifactName": "Koalaplan-Setup-${version}.${ext}",
+      "deleteAppDataOnUninstall": false,
+      "installerLanguages": [
+        "fr_FR"
+      ],
+      "language": "1036",
+      "include": "build/installer.nsh"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "thomasdar-lgtm",
+        "repo": "koalaplan",
+        "releaseType": "release"
+      }
+    ]
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/thomasdar-lgtm/koalaplan.git"
+  }
+}
