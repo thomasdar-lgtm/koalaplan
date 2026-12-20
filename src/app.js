@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.6.0';
 const G = window.Geo, FU = window.Furniture;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -189,11 +189,12 @@ function draw() {
   const bar = [50, 100, 200, 500, 1000, 2000].find(v => v * k >= 70) || 2000;
   $('#scale i').style.width = bar * k + 'px'; $('#scale b').textContent = bar / 100 + ' m';
   $('#zoomv').textContent = Math.round(k * 100) + ' %';
+  chrome();
   $('#empty').hidden = !!(doc.walls.length || doc.items.length || doc.texts.length || doc.dims.length || draft || tool !== 'select');
   hud();
 }
 const SEL = '#2563eb';
-function handle(p, id, cls = '') { const r = 6 / view.k; return `<circle data-k="handle" data-id="${id}" class="${cls}" cx="${p.x}" cy="${p.y}" r="${r}" fill="#fff" stroke="${SEL}" stroke-width="${2 / view.k}" style="cursor:grab"/>`; }
+function handle(p, id, cls = '') { const r = (touchUI ? 13 : 6) / view.k; return `<circle data-k="handle" data-id="${id}" class="${cls}" cx="${p.x}" cy="${p.y}" r="${r}" fill="#fff" stroke="${SEL}" stroke-width="${2 / view.k}" style="cursor:grab"/>`; }
 function selObj() { return sel && sel.k !== 'room' ? doc[sel.k].find(o => o.id === sel.id) : null; }
 function selRoom() { return sel && sel.k === 'room' ? geo().rooms.find(r => G.inside(sel.p, r.poly)) : null; }
 function itemCorner(i, sx, sy) { const a = i.rot * Math.PI / 180, x = sx * i.w / 2, y = sy * i.h / 2; return { x: i.x + x * Math.cos(a) - y * Math.sin(a), y: i.y + x * Math.sin(a) + y * Math.cos(a) }; }
@@ -498,6 +499,12 @@ const HINTS = {
   cote: 'Cliquer les deux points à mesurer.', texte: 'Cliquer à l’endroit du texte.', meuble: 'Cliquer pour poser. R : tourner. Échap : annuler.'
 };
 function cancelDraw() { draft = null; typed = ''; place = null; }
+function chrome() {
+  const f = $('#fin'), drawing = draft && draft.a && ['mur', 'piece', 'decoupe', 'cote'].includes(tool);
+  f.hidden = !(touchUI && (drawing || place)); f.textContent = tool === 'mur' && drawing ? 'Terminer le mur' : 'Annuler';
+  const s = phone() && (sel || sheetOpen); document.body.classList.toggle('sheet', !!s); $('#sheetb').hidden = !phone() || !!place || tool !== 'select';
+}
+let sheetOpen = false;
 function setTool(t) {
   cancelDraw(); tool = t; if (t !== 'select') sel = null;
   document.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === t));
@@ -513,7 +520,7 @@ function hud() {
   }
   if (tool === 'gomme' && draft && draft.era && cur) t = `<b>${met(draft.era.n - draft.era.m)}</b><span>m à retirer</span>`;
   h.hidden = !t; if (!t) return; h.innerHTML = t;
-  h.style.left = (cur.x - view.x) * view.k + 18 + 'px'; h.style.top = (cur.y - view.y) * view.k + 18 + 'px';
+  h.style.left = (cur.x - view.x) * view.k + (touchUI ? -40 : 18) + 'px'; h.style.top = (cur.y - view.y) * view.k + (touchUI ? -86 : 18) + 'px';
 }
 function finishSegment(b) {
   const a = draft.a; if (G.dist(a, b) < 3) return;
@@ -543,7 +550,34 @@ function enterTyped() {
 
 svg.addEventListener('contextmenu', e => e.preventDefault());
 svg.addEventListener('wheel', e => { e.preventDefault(); const r = svg.getBoundingClientRect(); zoom(Math.exp(-e.deltaY * .0013), e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+/* ---------- Tactile ---------- */
+let touchUI = false; const fingers = new Map(); let pinch = null, ignore = false;
+const phone = () => innerWidth <= 700;
+function markTouch(e) { const t = e.pointerType === 'touch' || e.pointerType === 'pen'; if (t !== touchUI) { touchUI = t; document.body.classList.toggle('touch', t); render(); chrome(); } }
+function startPinch() {
+  if (drag && drag.on) { doc.walls = doc.walls.filter(w => G.len(w) >= 1); commit(); } else if (drag && drag.mode === 'draw') draft = null;
+  if (place) cancelDraw(); drag = null; const [a, b] = [...fingers.values()], r = svg.getBoundingClientRect(), m = { x: (a.x + b.x) / 2 - r.left, y: (a.y + b.y) / 2 - r.top };
+  pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, k: view.k, w: { x: view.x + m.x / view.k, y: view.y + m.y / view.k } }; render();
+}
+function movePinch() {
+  const [a, b] = [...fingers.values()], r = svg.getBoundingClientRect(), m = { x: (a.x + b.x) / 2 - r.left, y: (a.y + b.y) / 2 - r.top };
+  const k = Math.max(.08, Math.min(8, pinch.k * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d)); view = { k, x: pinch.w.x - m.x / k, y: pinch.w.y - m.y / k }; render();
+}
+// au doigt : l'objet le plus proche, à quelques millimètres près
+function pick(p) {
+  const m = 16 / view.k, inIt = (i, mm) => { const a = -i.rot * Math.PI / 180, x = p.x - i.x, y = p.y - i.y; return Math.abs(x * Math.cos(a) - y * Math.sin(a)) < i.w / 2 + mm && Math.abs(x * Math.sin(a) + y * Math.cos(a)) < i.h / 2 + mm; };
+  for (const o of doc.openings) if (wallOf(o)) { const q = openingXf(o); if (G.project(p, { x: q.x - q.d.x * o.w / 2, y: q.y - q.d.y * o.w / 2 }, { x: q.x + q.d.x * o.w / 2, y: q.y + q.d.y * o.w / 2 }).d < q.t / 2 + m) return { k: 'openings', id: o.id }; }
+  for (const t of doc.texts) if (Math.abs(p.x - t.x) < Math.max(30, t.text.length * t.s * .3) + m && Math.abs(p.y - t.y) < t.s + m) return { k: 'texts', id: t.id };
+  const w = nearestWall(p, m); if (w) return { k: 'walls', id: w.w.id };
+  for (const i of [...doc.items].reverse()) if (!FU.all[i.type].low && inIt(i, m * .6)) return { k: 'items', id: i.id };
+  for (const d of doc.dims) if (G.project(p, d.a, d.b).d < m) return { k: 'dims', id: d.id };
+  for (const i of [...doc.items].reverse()) if (inIt(i, 0)) return { k: 'items', id: i.id };
+  return null;
+}
 svg.addEventListener('pointerdown', e => {
+  markTouch(e); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (fingers.size >= 2) { if (fingers.size === 2) startPinch(); return; }
+  ignore = false;
   if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
   closeMenu();
   try { svg.setPointerCapture(e.pointerId); } catch (_) { /* pointeur déjà relâché */ }
@@ -557,13 +591,15 @@ svg.addEventListener('pointerdown', e => {
     if (!draft || !draft.a) { draft = { a: { x: cur.x, y: cur.y } }; drag = { mode: 'draw', sx: e.clientX, sy: e.clientY }; render(); } else finishSegment(cur);
     return;
   }
+  if (tool === 'gomme' && touchUI) { const n = nearestWall(p, 16 / view.k); draft = n ? { era: panAt(n.w, n.r.c) } : null; }
   if (tool === 'gomme') { if (draft && draft.era) { const w = draft.era.w; drag = { mode: 'era', w, sx: e.clientX, sy: e.clientY, s0: eraseStop(w, G.project(p, w.a, w.b).s) }; } else toast('Cliquer directement sur un mur'); return; }
   if (tool === 'porte' || tool === 'fenetre') {
-    ghostOpening(p); if (!draft) { toast('Cliquer directement sur un mur'); return; }
+    if (touchUI) view.k /= 1.6; ghostOpening(p); if (touchUI) view.k *= 1.6; if (!draft) { toast(touchUI ? 'Toucher directement un mur' : 'Cliquer directement sur un mur'); return; }
     const o = { ...draft.ghost, id: nid() }; doc.openings.push(o); setTool('select'); sel = { k: 'openings', id: o.id }; commit(); return;
   }
   if (tool === 'texte') { const t = { id: nid(), x: Math.round(p.x), y: Math.round(p.y), s: 25, text: 'Texte' }; doc.texts.push(t); setTool('select'); sel = { k: 'texts', id: t.id }; commit(); setTimeout(() => { const i = $('#panel [data-f=text]'); if (i) { i.focus(); i.select(); } }); return; }
-  const h = e.target.closest('[data-k]'), k = h && h.dataset.k, id = h && h.dataset.id;
+  const h = e.target.closest('[data-k]'); let k = h && h.dataset.k, id = h && h.dataset.id;
+  if (touchUI && k !== 'handle') { const q = pick(p); if (q) ({ k, id } = q); }
   if (k === 'handle') { const o = selObj(); drag = { mode: 'handle', h: id, o, k: sel.k, o0: JSON.parse(JSON.stringify(o)), p0: p }; if (sel.k === 'walls') drag.base = nodeEnds(o[id]).map(([w, en]) => ({ w, e: en, x: w[en].x, y: w[en].y })); return; }
   if (k === 'room') { const rp = geo().rooms[+id]; const wasSel = selRoom() === rp; sel = { k: 'room', p: wasSel ? sel.p : { ...rp.label } }; drag = { mode: 'pan', sx: e.clientX, sy: e.clientY, v: { ...view } }; render(); panel(); return; }
   if (k) {
@@ -573,6 +609,9 @@ svg.addEventListener('pointerdown', e => {
   render(); panel();
 });
 svg.addEventListener('pointermove', e => {
+  if (fingers.has(e.pointerId)) fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinch) { if (fingers.size >= 2) movePinch(); return; } if (ignore) return;
+  if (touchUI && !drag && e.pointerType === 'touch') return;
   const p = toWorld(e); shift = e.shiftKey;
   $('#coord').textContent = met(p.x) + ' ; ' + met(p.y) + ' m';
   if (drag && drag.mode === 'pan') { view.x = drag.v.x - (e.clientX - drag.sx) / view.k; view.y = drag.v.y - (e.clientY - drag.sy) / view.k; render(); return; }
@@ -608,13 +647,15 @@ function doDrag(p) {
     o.x = G.r1(c.x + (o.w * Math.cos(a) - o.h * Math.sin(a)) / 2); o.y = G.r1(c.y + (o.w * Math.sin(a) + o.h * Math.cos(a)) / 2);
   }
 }
+const lift = e => { fingers.delete(e.pointerId); if (pinch) { if (fingers.size < 2) { pinch = null; ignore = true; } return true; } return ignore; };
 svg.addEventListener('pointerup', e => {
+  if (lift(e)) return;
   const d = drag; drag = null; if (!d) return;
   if (d.mode === 'era') { const x = draft && draft.era; draft = null; if (x) erase(x); return; }
   if (d.mode === 'draw') { if (draft && draft.a && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 14) finishSegment(snap(toWorld(e), draft.a, tool === 'cote')); return; }
   if (d.on) { doc.walls = doc.walls.filter(w => G.len(w) >= 1); doc.openings = doc.openings.filter(wallOf); commit(); }
 });
-svg.addEventListener('pointercancel', () => { if (drag && drag.on) commit(); drag = null; });
+svg.addEventListener('pointercancel', e => { if (lift(e)) return; if (drag && drag.on) commit(); drag = null; });
 svg.addEventListener('pointerleave', () => { if (!drag && !(draft && draft.a)) { cur = null; if (draft) draft = null; render(); } });
 svg.addEventListener('dblclick', () => { if (tool === 'mur') { draft = null; render(); } else if (sel) { const i = $('#panel [data-f=name],#panel [data-f=text]'); if (i) { i.focus(); i.select(); } } });
 
@@ -694,7 +735,7 @@ function panel() {
     const g = geo().rooms, tot = g.reduce((s, x) => s + x.area, 0);
     h = (g.length ? `<h2>Surfaces</h2><table>${g.map((x, i) => `<tr data-room="${i}"><td>${esc((nameOf(x) || {}).name || 'Pièce sans nom')}</td><td>${m2(x.area)}</td></tr>`).join('')}<tr class="tot"><td>Total</td><td>${m2(tot)}</td></tr></table>` : '') + `<h2>Meubles</h2>${library()}`;
   }
-  el.innerHTML = h; el.scrollTop = top;
+  el.innerHTML = h; el.scrollTop = top; chrome();
 }
 $('#panel').addEventListener('change', e => {
   const f = e.target.dataset.f; if (!f) return;
@@ -718,7 +759,7 @@ function setName(r, ch) {
 $('#panel').addEventListener('click', e => {
   const b = e.target.closest('button,tr[data-room]'); if (!b) return; const d = b.dataset, o = selObj(), r = selRoom();
   if (d.room) { sel = { k: 'room', p: { ...geo().rooms[+d.room].label } }; render(); panel(); }
-  if (d.add) { const f = FU.all[d.add]; setTool('meuble'); place = { type: d.add, x: 1e5, y: 1e5, w: f.w, h: f.h, rot: 0, flip: false, label: '' }; cur = null; panel(); }
+  if (d.add) { sheetOpen = false; const f = FU.all[d.add]; setTool('meuble'); place = { type: d.add, x: 1e5, y: 1e5, w: f.w, h: f.h, rot: 0, flip: false, label: '' }; cur = null; panel(); }
   if (d.cat) { libCat = d.cat; libQ = ''; panel(); }
   if (d.name && r) setName(r, { name: d.name }); if (d.tint && r) setName(r, { tint: d.tint });
   if (d.set === 't') { if (o && sel.k === 'walls') { o.t = +d.v; commit(); } else { wallT = +d.v; panel(); } }
@@ -754,7 +795,7 @@ async function exportPNG() {
   const im = new Image(); im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(s); await im.decode();
   const c = document.createElement('canvas'); c.width = Math.round(W * k); c.height = Math.round(H * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
   const bl = await new Promise(r => c.toBlob(r, 'image/png')), x = await native.exportPng({ name: doc.name, bytes: new Uint8Array(await bl.arrayBuffer()) });
-  if (x && x.error) toast('Export impossible : ' + x.error); else if (x) toast('Image exportée');
+  if (x && x.error) toast('Export impossible : ' + x.error); else if (x) toast(x.msg || 'Image exportée');
 }
 function pdfPage(size) {
   const b = bounds(showDims); if (!b) return null;
@@ -790,7 +831,22 @@ function example() {
 }
 
 /* ---------- Barre du haut ---------- */
-function closeMenu() { $('#exp').hidden = true; }
+function closeMenu() { $('#exp').hidden = true; $('#moreMenu').hidden = true; $('#more').setAttribute('aria-expanded', false); }
+$('#more').addEventListener('click', e => { e.stopPropagation(); const m = $('#moreMenu'), o = m.hidden; closeMenu(); m.hidden = !o; $('#more').setAttribute('aria-expanded', o); });
+$('#moreMenu').addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (!b) return; closeMenu(); $(b.dataset.p).click(); });
+document.addEventListener('pointerdown', e => { if (!e.target.closest('.menu')) { $('#moreMenu').hidden = true; $('#exp').hidden = true; } });
+$('#fin').addEventListener('click', () => { if (tool === 'mur' && draft && draft.a) draft = null; else { cancelDraw(); if (tool === 'meuble') setTool('select'); } render(); });
+$('#sheetb').addEventListener('click', () => { sheetOpen = true; sel = null; panel(); render(); });
+$('#sheetx').addEventListener('click', () => { sheetOpen = false; sel = null; panel(); render(); });
+window.back = () => { // bouton retour d'Android
+  if (!$('#moreMenu').hidden || !$('#exp').hidden) { closeMenu(); return true; }
+  if (View3D.opened) { View3D.back(); return true; }
+  if (document.querySelector('.kpdlg')) { document.querySelector('.kpdlg').dispatchEvent(new Event('cancel')); return true; }
+  if (draft || place) { cancelDraw(); if (tool === 'meuble') setTool('select'); render(); return true; }
+  if (sel || sheetOpen) { sel = null; sheetOpen = false; panel(); render(); return true; }
+  if (tool !== 'select') { setTool('select'); return true; }
+  return false;
+};
 document.querySelectorAll('[data-tool]').forEach(b => b.addEventListener('click', () => { setTool(b.dataset.tool); b.blur(); }));
 const on = (id, fn) => $(id).addEventListener('click', e => { e.currentTarget.blur(); fn(); });
 on('#new', newDoc); on('#open', openFile); on('#save', () => save()); on('#undo', () => timeTravel(undoS, redoS)); on('#redo', () => timeTravel(redoS, undoS));
@@ -804,7 +860,9 @@ window.addEventListener('resize', render); window.addEventListener('beforeunload
 /* ---------- Mise à jour ---------- */
 const verLabel = t => { $('#ver').textContent = 'v' + APP_VERSION + (t ? ' · ' + t : ''); };
 native.onUpdate(s => {
-  if (s.state === 'downloading') verLabel(`téléchargement de la ${s.version} (${s.percent || 0} %)`); else verLabel('');
+  if (s.state === 'downloading') { verLabel(`téléchargement de la ${s.version} (${s.percent || 0} %)`); if (!$('#upd').hidden) $('#updv').textContent = `Téléchargement… ${s.percent || 0} %`; } else verLabel('');
+  if (s.state === 'available') { $('#updv').textContent = `Koalaplan ${s.version} est disponible.`; $('#updgo').textContent = 'Installer'; $('#upd').hidden = false; }
+  if (s.state === 'error' && !$('#upd').hidden) $('#updv').textContent = s.message || 'Téléchargement impossible';
   if (s.state === 'ready') { verLabel(s.version + ' prête'); $('#updv').textContent = `La version ${s.version} est prête.`; $('#upd').hidden = false; }
 });
 on('#updgo', () => { autosave(); native.installUpdate(); });
@@ -812,7 +870,7 @@ on('#updno', () => { $('#upd').hidden = true; });
 on('#ver', async () => {
   verLabel('vérification…'); const s = await native.checkUpdate();
   if (s.state === 'latest') { verLabel(''); toast('Koalaplan est à jour'); }
-  else if (s.state === 'ready') $('#upd').hidden = false;
+  else if (s.state === 'ready' || s.state === 'available') $('#upd').hidden = false;
   else if (s.state === 'error') { verLabel(''); toast('Vérification impossible. Vérifie ta connexion internet.'); }
   else if (s.state === 'unavailable') verLabel('');
 });

@@ -1,0 +1,35 @@
+# Test de l'APK dans un émulateur Android (GitHub Actions). usage : python3 tests/android.py Koalaplan.apk dossier_captures
+import re, subprocess, sys, time, os, xml.etree.ElementTree as ET
+apk, out = sys.argv[1], sys.argv[2]; os.makedirs(out, exist_ok=True); bad = []
+sh = lambda *a: subprocess.run(['adb', *a], capture_output=True, text=True, timeout=120).stdout
+def ok(n, c, x=''): print('OK ' if c else 'KO ', n, x); c or bad.append(n)
+def shot(n): open(f'{out}/{n}.png', 'wb').write(subprocess.run(['adb', 'exec-out', 'screencap', '-p'], capture_output=True, timeout=60).stdout)
+def nodes():
+    sh('shell', 'uiautomator', 'dump', '/sdcard/u.xml'); x = sh('shell', 'cat', '/sdcard/u.xml')
+    try: return [n for n in ET.fromstring(x[x.index('<'):]).iter('node')]
+    except Exception: return []
+def find(txt, tries=20):
+    for _ in range(tries):
+        for n in nodes():
+            if txt in (n.get('text') or '') or txt in (n.get('content-desc') or ''):
+                a, b, c, d = map(int, re.findall(r'\d+', n.get('bounds'))); return ((a + c) // 2, (b + d) // 2)
+        time.sleep(2)
+def tap(txt):
+    p = find(txt); ok('toucher « ' + txt + ' »', p is not None)
+    if p: sh('shell', 'input', 'tap', str(p[0]), str(p[1])); time.sleep(3)
+    return p
+print(sh('install', '-r', apk).strip())
+sh('logcat', '-c'); sh('shell', 'am', 'start', '-n', 'com.koala.koalaplan/.MainActivity'); time.sleep(12)
+shot('1-accueil'); ok('écran d’accueil affiché', find('Commencer un plan') is not None)
+tap('Voir un exemple'); shot('2-exemple'); ok('plan d’exemple dessiné', find('Séjour') is not None)
+tap('Vue 3D'); time.sleep(8); shot('3-vue3d'); ok('vue 3D ouverte', find('Visiter') is not None)
+tap('Visiter'); time.sleep(4); shot('4-visite')
+sh('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(2); sh('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(3)
+ok('retour au plan avec le bouton retour', find('Vue 3D', 4) is not None); shot('5-retour')
+tap('Plus d’actions'); tap('Enregistrer'); tap('Plus d’actions'); tap('Ouvrir un plan'); shot('6-mes-plans'); ok('plan rangé dans Mes plans', find('Exemple', 5) is not None)
+sh('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(2)
+sh('shell', 'am', 'force-stop', 'com.koala.koalaplan'); sh('shell', 'am', 'start', '-n', 'com.koala.koalaplan/.MainActivity'); time.sleep(10)
+ok('plan retrouvé après redémarrage', find('Séjour') is not None); shot('7-relance')
+log = sh('logcat', '-d'); errs = [l for l in log.splitlines() if 'Uncaught' in l or ('chromium' in l and 'ERROR:' in l and 'koalaplan' in l.lower()) or 'FATAL EXCEPTION' in l]
+ok('aucune erreur dans le journal', not errs, '\n'.join(errs[:10]))
+sys.exit(1 if bad else 0)

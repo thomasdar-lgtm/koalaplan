@@ -1,0 +1,56 @@
+# Interface téléphone et tactile, dans Chromium. usage : python3 tests/mobile.py [largeur hauteur]
+import json,mimetypes,os,sys
+from playwright.sync_api import sync_playwright as S
+KP='''(()=>{const st={};window.KP={list:()=>JSON.stringify(Object.keys(st).map(n=>({name:n,time:Date.now()}))),exists:n=>n in st,read:n=>st[n]||'',remove:n=>{delete st[n]},write:(n,d)=>{st[n]=d;return ''},
+exportFile:(n,b,m)=>{window.__exp=[n,m,b.length];return ''},printPdf:(n,h,s,l)=>{window.__pdf=[n,s,l,h.length]},initialFile:()=>'',version:()=>'1.6.0',checkUpdate:()=>setTimeout(()=>__kp.emit('update',{state:'available',version:'9.9.9'}),50),
+installUpdate:()=>{window.__inst=1;__kp.emit('update',{state:'downloading',version:'9.9.9',percent:42})},exit:()=>{window.__exit=1}};window.__st=st})()'''
+with S() as p:
+    b=p.chromium.launch(args=['--use-gl=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])
+    W,H=(int(sys.argv[1]),int(sys.argv[2])) if len(sys.argv)>2 else (412,915)
+    c=b.new_context(viewport={'width':W,'height':H},device_scale_factor=2.6 if W<700 else 1.5,is_mobile=W<700,has_touch=True)
+    g=c.new_page();g.set_default_timeout(20000);err=[];g.on('pageerror',lambda e:err.append(str(e)));g.on('console',lambda m:err.append(m.text) if m.type=='error' else None)
+    def serve(r):
+        f=os.path.join(os.path.dirname(__file__),'..','src')+'/'+r.request.url.split('/www/')[1].split('?')[0]
+        r.fulfill(path=f,content_type=mimetypes.guess_type(f)[0] or 'text/javascript')
+    g.route('https://app.test/www/**',serve);g.add_init_script(KP)
+    g.goto('https://app.test/www/index.html');g.wait_for_timeout(800)
+    ev=g.evaluate;bad=[];ok=lambda n,c,x='':(print('OK ' if c else 'KO ',n,x),None if c else bad.append(n))
+    g.screenshot(path=os.environ.get('SHOTS','/tmp')+'/m0.png')
+    T=lambda x,y:(g.touchscreen.tap(*ev(f'(()=>{{const r=svg.getBoundingClientRect();return [r.left+({x}-view.x)*view.k,r.top+({y}-view.y)*view.k]}})()')),g.wait_for_timeout(120))
+    # tracer une pièce au doigt (glisser)
+    def swipe(a,b,steps=8):
+        cdp=c.new_cdp_session(g);pa=ev(f'(()=>{{const r=svg.getBoundingClientRect();return [r.left+({a[0]}-view.x)*view.k,r.top+({a[1]}-view.y)*view.k]}})()');pb=ev(f'(()=>{{const r=svg.getBoundingClientRect();return [r.left+({b[0]}-view.x)*view.k,r.top+({b[1]}-view.y)*view.k]}})()')
+        cdp.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':[{'x':pa[0],'y':pa[1]}]})
+        for i in range(1,steps+1):cdp.send('Input.dispatchTouchEvent',{'type':'touchMove','touchPoints':[{'x':pa[0]+(pb[0]-pa[0])*i/steps,'y':pa[1]+(pb[1]-pa[1])*i/steps}]});g.wait_for_timeout(16)
+        cdp.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]});g.wait_for_timeout(80)
+    def pinch(cx,cy,d0,d1):
+        cdp=c.new_cdp_session(g)
+        pts=lambda d:[{'x':cx-d/2,'y':cy,'id':1},{'x':cx+d/2,'y':cy,'id':2}]
+        cdp.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':pts(d0)})
+        for i in range(1,9):cdp.send('Input.dispatchTouchEvent',{'type':'touchMove','touchPoints':pts(d0+(d1-d0)*i/8)});g.wait_for_timeout(16)
+        cdp.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]});g.wait_for_timeout(80)
+    g.screenshot(path=os.environ.get('SHOTS','/tmp')+'/m0.png');(g.evaluate("JSON.stringify([...document.querySelectorAll('nav button')].map(b=>{const r=b.getBoundingClientRect();return [b.dataset.tool,Math.round(r.x),Math.round(r.y),Math.round(r.width),Math.round(r.height),getComputedStyle(b).display]}))"));(g.evaluate("JSON.stringify(['body','header','nav','main','aside','footer'].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return [s,Math.round(r.x),Math.round(r.y),Math.round(r.width),Math.round(r.height)]}))"))
+    g.tap('#start');ev('view.k=.5;view.x=-100;view.y=-100;render()');g.wait_for_timeout(50)
+    swipe((0,0),(420,340));ok('pièce tracée au doigt',ev('geo().rooms.length')==1,ev('JSON.stringify(geo().rooms.map(r=>Math.round(r.area)))'))
+    k0=ev('view.k');pinch(W/2,H/2,100,260);ok('zoom à deux doigts',ev('view.k')>k0*2,f"{k0} -> {ev('view.k')}");ok('pincement sans effet sur le plan',ev('doc.walls.length')==4)
+    ev('fit()');g.wait_for_timeout(50)
+    g.tap('[data-tool=select]');T(210,1);g.wait_for_timeout(100);ok('mur choisi au doigt (près du trait)',ev("sel&&sel.k")=='walls');ok('panneau du bas ouvert',ev("document.body.classList.contains('sheet')"));g.screenshot(path=os.environ.get('SHOTS','/tmp')+'/m1.png')
+    g.tap('#sheetx');g.wait_for_timeout(250);ok('panneau refermé',not ev("document.body.classList.contains('sheet')"))
+    g.tap('[data-tool=porte]');T(0,170);ok('porte posée au doigt',ev('doc.openings.length')==1)
+    g.tap('#sheetx') if ev("document.body.classList.contains('sheet')") else None;g.wait_for_timeout(250)
+    g.tap('#sheetb');g.wait_for_timeout(250);ok('bouton Meubles',ev("document.body.classList.contains('sheet')"));g.screenshot(path=os.environ.get('SHOTS','/tmp')+'/m2.png')
+    g.tap('[data-add=canape]');g.wait_for_timeout(250);ok('panneau fermé pour poser',not ev("document.body.classList.contains('sheet')"));ok('bouton Annuler visible',g.is_visible('#fin'))
+    T(200,80);ok('canapé posé',ev('doc.items.length')==1)
+    g.tap('[data-tool=mur]');T(100,350);ok('Terminer le mur affiché',g.inner_text('#fin')=='Terminer le mur');T(100,500);T(300,500);g.tap('#fin');ok('mur en 2 segments',ev('doc.walls.length')>=6,ev('doc.walls.length'))
+    ok('retour Android : annule l’outil',ev('back()') and ev('tool')=='select')
+    g.tap('#more');g.wait_for_timeout(100);g.screenshot(path=os.environ.get('SHOTS','/tmp')+'/m3.png');g.tap('#moreMenu [data-p="#save"]');g.wait_for_timeout(200);ok('enregistré dans Mes plans',ev("Object.keys(__st).join()")=='Nouveau plan.koaplan',ev("Object.keys(__st).join()"))
+    g.tap('#more');g.tap('#moreMenu [data-p="#png"]');g.wait_for_timeout(1500);ok('image PNG',ev('window.__exp&&__exp[1]')=='image/png',ev("$('#toast').textContent"))
+    g.tap('#more');g.tap('#moreMenu [data-p="#pdf4"]');g.wait_for_timeout(300);ok('impression PDF',ev('window.__pdf&&__pdf[1]')=='A4')
+    ev("loadDoc(blank())");g.tap('#more');g.tap('#moreMenu [data-p="#open"]');g.wait_for_timeout(200);g.screenshot(path=os.environ.get('SHOTS','/tmp')+'/m4.png');g.tap('.kpdlg [data-n]');g.wait_for_timeout(200);ok('rouvert depuis Mes plans',ev('doc.walls.length')>=6)
+    g.wait_for_timeout(3500);ok('bannière de mise à jour',g.is_visible('#upd'),g.inner_text('#updv'));g.tap('#updgo');g.wait_for_timeout(100);ok('téléchargement affiché','42' in g.inner_text('#updv'))
+    g.tap('#updno')
+    g.tap('#v3d');g.wait_for_selector('#v3x',state='hidden',timeout=60000);g.wait_for_timeout(500);g.screenshot(path=os.environ.get('SHOTS','/tmp')+'/m5.png')
+    g.tap('#v3-walk');g.wait_for_timeout(300);ok('flèches de visite au doigt',g.is_visible('#v3p'));g.screenshot(path=os.environ.get('SHOTS','/tmp')+'/m6.png')
+    ok('retour : quitte la visite',ev('back()') and ev('View3D.debug.mode')=='over');ok('retour : ferme la 3D',ev('back()') and not ev('View3D.opened'))
+    ok('retour à vide : quitter',ev('back()')==False)
+    print('erreurs',err);sys.exit(1 if bad or err else 0)

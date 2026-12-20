@@ -130,7 +130,7 @@ const View3D = (() => {
   /* ---------- Vues ---------- */
   function ui() {
     for (const m of ['over', 'top', 'walk']) q('#v3-' + m).setAttribute('aria-pressed', mode === m); q('#v3-cut').setAttribute('aria-pressed', !full); q('#v3-full').setAttribute('aria-pressed', full);
-    const w = mode === 'walk'; q('#v3w').hidden = w; q('#v3l').hidden = w; q('#v3r').hidden = !w; q('#v3h').value = Math.round(H); q('#v3t').textContent = w ? 'Glisser pour regarder autour. Avancer avec les flèches ou ZQSD.' : 'Glisser pour tourner, clic droit pour déplacer, molette pour zoomer. Cliquer un nom de pièce pour y entrer.';
+    const w = mode === 'walk'; q('#v3p').hidden = !(w && document.body.classList.contains('touch')); q('#v3w').hidden = w; q('#v3l').hidden = w; q('#v3r').hidden = !w; q('#v3h').value = Math.round(H); q('#v3t').textContent = w ? 'Glisser pour regarder autour. Avancer avec les flèches ou ZQSD.' : 'Glisser pour tourner, clic droit pour déplacer, molette pour zoomer. Cliquer un nom de pièce pour y entrer.';
   }
   function frame(dir) {
     cam.fov = 35; cam.updateProjectionMatrix(); const c = pt(C.x, C.y, 40), t = Math.tan(cam.fov * Math.PI / 360), d = dir.normalize(); cam.position.copy(c).addScaledVector(d, 10); cam.lookAt(c); cam.updateMatrixWorld();
@@ -153,7 +153,7 @@ const View3D = (() => {
     if (mode !== 'walk') { const s = q('#v3s'), v = new T.Vector3(); for (const { b, p } of labels) { v.copy(p).project(cam); b.hidden = v.z > 1; b.style.transform = `translate(${((v.x + 1) / 2 * s.clientWidth).toFixed(1)}px,${((1 - v.y) / 2 * s.clientHeight).toFixed(1)}px) translate(-50%,-50%)`; } }
   }
   async function shot() {
-    ren.render(scene, cam); const bl = await new Promise(r => ren.domElement.toBlob(r, 'image/png')); const x = await native.exportPng({ name: doc.name + ' 3D', bytes: new Uint8Array(await bl.arrayBuffer()) }); if (x && x.error) toast('Export impossible : ' + x.error); else if (x) toast('Image 3D exportée');
+    ren.render(scene, cam); const bl = await new Promise(r => ren.domElement.toBlob(r, 'image/png')); const x = await native.exportPng({ name: doc.name + ' 3D', bytes: new Uint8Array(await bl.arrayBuffer()) }); if (x && x.error) toast('Export impossible : ' + x.error); else if (x) toast(x.msg || 'Image 3D exportée');
   }
   function events() {
     const cv = ren.domElement, K = { ArrowUp: 'f', KeyW: 'f', ArrowDown: 'b', KeyS: 'b', ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r' };
@@ -166,6 +166,7 @@ const View3D = (() => {
     for (const n of ['pointerup', 'pointercancel']) cv.addEventListener(n, () => { look = null; });
     window.addEventListener('keydown', e => { if (!opened || e.target.tagName === 'INPUT') return; if (e.key === 'Escape' && !q('#v3f').hidden) { q('#v3f').hidden = true; q('#v3-f').setAttribute('aria-expanded', false); return; } if (e.key === 'Escape') { mode === 'walk' ? view('over') : close(); return; } if (mode === 'walk' && K[e.code] && !e.ctrlKey) { e.preventDefault(); keys.add(K[e.code]); } });
     window.addEventListener('keyup', e => keys.delete(K[e.code])); window.addEventListener('blur', () => keys.clear());
+    for (const b of document.querySelectorAll('#v3p button')) { b.addEventListener('pointerdown', e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (_) { /* déjà relâché */ } keys.add(b.dataset.m); }); for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(n, () => keys.delete(b.dataset.m)); b.addEventListener('contextmenu', e => e.preventDefault()); }
     const on3 = (id, f) => { q(id).onclick = e => { e.currentTarget.blur(); f(); }; };
     on3('#v3-over', () => view('over')); on3('#v3-top', () => view('top')); on3('#v3-walk', () => walk(defaultSpot())); on3('#v3-cut', () => { full = false; view(mode); }); on3('#v3-full', () => { full = true; view(mode); }); on3('#v3-img', shot);
     q('#v3h').onchange = e => { const v = parseFloat(e.target.value.replace(',', '.')), h = v > 0 && v < 10 ? v * 100 : v; if (!(h >= 180 && h <= 1000)) { toast('Hauteur entre 180 et 1000 cm'); ui(); return; } doc.H = Math.round(h); commit(); const m = mode; build(); if (m === 'walk') { mode = 'over'; walk(defaultSpot()); } else view(m); };
@@ -176,6 +177,6 @@ const View3D = (() => {
     try { await init(); if (!opened) return; size(); build(); full = false; view('over'); q('#v3x').hidden = true; last = performance.now(); cancelAnimationFrame(raf); raf = requestAnimationFrame(tick); } catch (e) { console.warn(e); close(); toast('Vue 3D impossible sur cet ordinateur (accélération graphique indisponible)'); }
   }
   function close() { if (!opened) return; opened = false; q('#v3f').hidden = true; keys.clear(); cancelAnimationFrame(raf); q('#v3').hidden = true; q('#v3d').setAttribute('aria-pressed', false); q('#v3d').textContent = 'Vue 3D'; render(); }
-  return { open, close, orb: () => orb, pt: (...a) => pt(...a), get opened() { return opened; }, get debug() { return { furn, doors, show, sun, cam, mode, spots, free, solids, C, shell, world, ren, pos: cam && C ? [cam.position.x * 100 + C.x, cam.position.z * 100 + C.y].map(Math.round) : null }; } };
+  return { open, close, back: () => (mode === 'walk' ? view('over') : close()), orb: () => orb, pt: (...a) => pt(...a), get opened() { return opened; }, get debug() { return { furn, doors, show, sun, cam, mode, spots, free, solids, C, shell, world, ren, pos: cam && C ? [cam.position.x * 100 + C.x, cam.position.z * 100 + C.y].map(Math.round) : null }; } };
 })();
 document.querySelector('#v3d').addEventListener('click', e => { e.currentTarget.blur(); View3D.opened ? View3D.close() : View3D.open(); });

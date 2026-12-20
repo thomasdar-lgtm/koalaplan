@@ -2,7 +2,8 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' https:">
 <title>Koalaplan</title>
 <style>
 @font-face{font-family:Raleway;font-weight:700;src:url(raleway-latin-700-normal.woff2)}
@@ -45,6 +46,21 @@ aside h2{font:700 16px Raleway;margin:0 0 10px}aside table+h2{margin-top:22px}as
 .chips{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:12px}.chips button{padding:5px 8px;font-size:12px}.tints{display:flex;gap:7px}.tints button{width:30px;height:30px;border-radius:50%;border:2px solid transparent}.tints button[aria-pressed=true]{outline:2px solid var(--ye);outline-offset:2px}
 table{width:100%;border-collapse:collapse}td{padding:6px 0;border-bottom:1px solid var(--ln)}td+td{text-align:right;font-variant-numeric:tabular-nums}tr[data-room]{cursor:pointer}tr[data-room]:hover{color:var(--ye)}.tot td{font-weight:700;border:0}
 footer{grid-column:1/-1;border-top:1px solid var(--ln);display:flex;align-items:center;gap:16px;padding:0 14px;color:var(--mu);font-size:12px}#hint{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#ver:hover{color:var(--ye)}#upd{position:absolute;right:12px;top:12px;display:flex;align-items:center;gap:6px;background:var(--navy);border-radius:10px;padding:7px 7px 7px 14px;box-shadow:0 8px 24px #0005}#updv{margin-right:8px;font-weight:600}#coord{font-variant-numeric:tabular-nums}
+#morew,#sheetx{display:none}#moreMenu{position:absolute;right:0;top:42px;background:var(--n2);border:1px solid var(--ln);border-radius:10px;padding:5px;width:220px;z-index:30;box-shadow:0 12px 30px #0008}#moreMenu button{display:block;width:100%;text-align:left;padding:12px 12px;border-radius:7px}#moreMenu button:hover{background:var(--n3)}
+#fin{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);background:var(--ye);color:#00071a;font-weight:700;height:44px;padding:0 22px;border-radius:22px;box-shadow:0 6px 18px #0005;z-index:4}
+#sheetb{position:absolute;left:12px;bottom:48px;background:var(--navy);height:44px;padding:0 16px;border-radius:22px;font-weight:600;box-shadow:0 6px 18px #0005;z-index:3}
+#v3p{position:absolute;right:14px;bottom:14px;display:grid;grid-template-columns:repeat(3,56px);gap:6px}#v3p button{height:56px;background:#00071ad9;border-radius:12px;font-size:22px;touch-action:none;user-select:none;-webkit-user-select:none}#v3p button:active{background:var(--ye);color:#00071a}#v3p [data-m=f]{grid-column:2}#v3p [data-m=l]{grid-column:1}
+body.touch .lib button{min-height:92px}body.touch .seg button,body.touch .b,body.touch .chips button{min-height:40px}body.touch .i input{padding:9px 8px}
+@media (max-width:700px){
+body{grid-template:52px 1fr 64px/1fr;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+header{padding:0 6px 0 8px;gap:2px}header h1,#dot,#dims,#new,#open,#save,#expw,#redo{display:none}header img{width:32px;height:32px}#docname{min-width:0;flex:1;max-width:none;font-size:15px}.sp{display:none}#morew{display:block}#v3d{font-size:14px}
+nav{grid-row:3;grid-column:1;flex-direction:row;border:0;border-top:1px solid var(--ln);padding:6px;overflow-x:auto;scrollbar-width:none}nav button{flex:none;width:68px;padding:6px 0 4px;font-size:11px}
+main{grid-row:2;grid-column:1}footer{display:none}#hud{font-size:14px}#zoom{bottom:auto;top:10px;right:10px}#zoomv{display:none}#scale{bottom:auto;top:16px;left:12px}#empty h2{font-size:22px}#empty div{flex-direction:column}
+aside{position:fixed;left:0;right:0;bottom:calc(64px + env(safe-area-inset-bottom));max-height:58vh;z-index:6;background:var(--navy);border:0;border-top:1px solid var(--ln);border-radius:16px 16px 0 0;box-shadow:0 -10px 30px #0007;padding:22px 16px 16px;transform:translateY(calc(100% + 90px));visibility:hidden;transition:transform .2s,visibility .2s}
+body.sheet aside{transform:none;visibility:visible}#sheetx{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(58vh + 52px);width:60px;height:22px;z-index:7;background:none;display:none}#sheetx::before{content:'';display:block;width:44px;height:5px;margin:auto;border-radius:3px;background:var(--mu)}body.sheet #sheetx{display:block}body.sheet #sheetb{display:none}
+body:not(.sheet) #sheetb:not([hidden]){display:block}.lib{grid-template-columns:repeat(4,1fr)}.i input[data-f=name],.i input[data-f=text],.i input[data-f=label]{width:170px}#toast{top:auto;bottom:80px;transform:translate(-50%,200px)}#toast.on{transform:translate(-50%,0)}
+#v3{top:calc(52px + env(safe-area-inset-top));bottom:env(safe-area-inset-bottom)}#v3b{flex-wrap:wrap;gap:6px;padding:6px 8px}#v3b label{font-size:12px}#v3h{width:52px}#v3-img{display:none}.sg button{padding:0 10px}#v3r{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}#v3r button{flex:none}#v3t{display:none}.lb{font-size:12px;padding:3px 7px}.lb span{display:none}#upd{left:8px;right:8px;top:8px;flex-wrap:wrap}
+}
 </style>
 </head>
 <body>
@@ -58,7 +74,8 @@ footer{grid-column:1/-1;border-top:1px solid var(--ln);display:flex;align-items:
   <button class="h" id="dims" aria-pressed="true" title="Afficher ou masquer les cotes automatiques">Cotes</button>
   <button class="h" id="v3d" aria-pressed="false" title="Voir le plan en 3D et le visiter">Vue 3D</button>
   <button class="h" id="new" title="Ctrl+N">Nouveau</button><button class="h" id="open" title="Ctrl+O">Ouvrir</button><button class="h" id="save" title="Ctrl+S">Enregistrer</button>
-  <div class="menu"><button class="h y" id="export">Exporter</button><div id="exp" hidden><button id="pdf4">PDF à l’échelle, A4</button><button id="pdf3">PDF à l’échelle, A3</button><button id="png">Image PNG</button></div></div>
+  <div class="menu" id="morew"><button class="h ic" id="more" aria-label="Plus d’actions" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.4"/></svg></button><div id="moreMenu" hidden><button data-p="#dims">Cotes automatiques</button><button data-p="#new">Nouveau plan</button><button data-p="#open">Ouvrir un plan</button><button data-p="#save">Enregistrer</button><button data-p="#pdf4">PDF à l’échelle, A4</button><button data-p="#pdf3">PDF à l’échelle, A3</button><button data-p="#png">Image PNG</button><button data-p="#ver">Rechercher une mise à jour</button></div></div>
+  <div class="menu" id="expw"><button class="h y" id="export">Exporter</button><div id="exp" hidden><button id="pdf4">PDF à l’échelle, A4</button><button id="pdf3">PDF à l’échelle, A3</button><button id="png">Image PNG</button></div></div>
 </header>
 <nav aria-label="Outils">
   <button data-tool="select" title="Sélection (V)"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6 2-3 6z"/></svg>Sélection</button>
@@ -77,14 +94,15 @@ footer{grid-column:1/-1;border-top:1px solid var(--ln);display:flex;align-items:
   <div id="hud" hidden></div><div id="scale"><b></b><i></i></div>
   <div id="zoom"><button class="h ic" id="zout" aria-label="Dézoomer">−</button><span id="zoomv"></span><button class="h ic" id="zin" aria-label="Zoomer">+</button><button class="h" id="fit" title="Tout afficher (0)">Tout voir</button></div>
   <div id="upd" role="status" hidden><span id="updv"></span><button class="h y" id="updgo">Redémarrer et installer</button><button class="h" id="updno">Plus tard</button></div>
+  <button id="fin" hidden></button><button id="sheetb" hidden>Meubles</button>
   <div id="toast" role="status"></div>
 </main>
-<aside id="panel"></aside>
+<aside id="panel"></aside><button id="sheetx" aria-label="Fermer le panneau"></button>
 <section id="v3" aria-label="Vue 3D" hidden>
   <div id="v3b"><div class="sg"><button id="v3-over">Ensemble</button><button id="v3-top">De dessus</button><button id="v3-walk">Visiter</button></div><div class="sg" id="v3w"><button id="v3-cut">Murs coupés</button><button id="v3-full">Murs entiers</button></div><div class="mn"><button class="h" id="v3-f" aria-expanded="false" aria-controls="v3f">Afficher</button><div id="v3f" hidden></div></div><label>Sous plafond <input id="v3h" inputmode="decimal"> cm</label><span class="sp"></span><button class="h" id="v3-img">Image PNG</button></div>
-  <div id="v3s"><div id="v3l"></div><div id="v3r" hidden></div><p id="v3t"></p><div id="v3x">Construction de la vue 3D…</div></div>
+  <div id="v3s"><div id="v3l"></div><div id="v3p" hidden><button data-m="f" aria-label="Avancer">↑</button><button data-m="l" aria-label="Aller à gauche">←</button><button data-m="b" aria-label="Reculer">↓</button><button data-m="r" aria-label="Aller à droite">→</button></div><div id="v3r" hidden></div><p id="v3t"></p><div id="v3x">Construction de la vue 3D…</div></div>
 </section>
 <footer><span id="hint"></span><span id="coord"></span><button id="ver" title="Rechercher une mise à jour"></button></footer>
-<script src="geometry.js"></script><script src="furniture.js"></script><script src="view3d.js"></script><script src="app.js"></script>
+<script src="geometry.js"></script><script src="furniture.js"></script><script src="native-android.js"></script><script src="view3d.js"></script><script src="app.js"></script>
 </body>
 </html>

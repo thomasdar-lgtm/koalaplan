@@ -1,0 +1,119 @@
+package com.koala.koalaplan
+
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.provider.OpenableColumns
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.webkit.WebViewAssetLoader
+import androidx.webkit.WebViewClientCompat
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import org.json.JSONObject
+
+class MainActivity : ComponentActivity() {
+    lateinit var web: WebView
+    val scope = MainScope()
+    /** Plan reçu au lancement (JSON {path, data}), lu une seule fois par l'interface. */
+    @Volatile var pending: String? = null
+    var printWeb: WebView? = null
+    private var fileCb: ValueCallback<Array<Uri>>? = null
+    private val pickFile = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        fileCb?.onReceiveValue(if (uri != null) arrayOf(uri) else null)
+        fileCb = null
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val loader = WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
+        web = WebView(this)
+        setContentView(web)
+        web.setBackgroundColor(0xFF00071A.toInt())
+        with(web.settings) {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            mediaPlaybackRequiresUserGesture = true
+        }
+        web.webViewClient = object : WebViewClientCompat() {
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                loader.shouldInterceptRequest(request.url)
+
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                if (request.url.host == HOST) return false
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
+                return true
+            }
+        }
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(w: WebView, cb: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+                fileCb?.onReceiveValue(null)
+                fileCb = cb
+                pickFile.launch("*/*")
+                return true
+            }
+        }
+        web.addJavascriptInterface(Bridge(this), "KP")
+        pending = readIntent(intent)
+        if (savedInstanceState != null) web.restoreState(savedInstanceState) else web.loadUrl("https://$HOST/assets/www/index.html")
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                web.evaluateJavascript("window.back ? window.back() : false") { r -> if (r != "true") finish() }
+            }
+        })
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        readIntent(intent)?.let { emit("open", it) }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        web.saveState(outState)
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    /** Envoie un évènement à l'interface (mises à jour, plan reçu). */
+    fun emit(type: String, json: String) = runOnUiThread {
+        web.evaluateJavascript("window.__kp && __kp.emit(${JSONObject.quote(type)}, $json)", null)
+    }
+
+    private fun readIntent(i: Intent?): String? {
+        if (i == null) return null
+        @Suppress("DEPRECATION")
+        val uri: Uri = when (i.action) {
+            Intent.ACTION_VIEW -> i.data
+            Intent.ACTION_SEND -> i.getParcelableExtra(Intent.EXTRA_STREAM)
+            else -> null
+        } ?: return null
+        return runCatching {
+            var name = "Plan reçu"
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst() && !c.isNull(0)) name = c.getString(0)
+            }
+            val data = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+            if (data.size > 20_000_000) return null
+            JSONObject().put("path", name).put("data", String(data, Charsets.UTF_8)).toString()
+        }.getOrNull()
+    }
+
+    companion object { const val HOST = "appassets.androidplatform.net" }
+}
