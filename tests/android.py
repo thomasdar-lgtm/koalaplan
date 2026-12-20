@@ -6,7 +6,7 @@ def ok(n, c, x=''): print('OK ' if c else 'KO ', n, x); c or bad.append(n)
 def shot(n): open(f'{out}/{n}.png', 'wb').write(subprocess.run(['adb', 'exec-out', 'screencap', '-p'], capture_output=True, timeout=60).stdout)
 def nodes():
     sh('shell', 'uiautomator', 'dump', '/sdcard/u.xml'); x = sh('shell', 'cat', '/sdcard/u.xml')
-    try: return [n for n in ET.fromstring(x[x.index('<'):]).iter('node')]
+    try: return [n for n in ET.fromstring(x[x.index('<'):].encode()).iter('node')]
     except Exception: return []
 def find(txt, tries=20):
     for _ in range(tries):
@@ -33,7 +33,7 @@ tap('Plus d’actions'); tap('Enregistrer'); tap('Plus d’actions'); tap('Ouvri
 sh('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(2)
 sh('shell', 'am', 'force-stop', 'com.koala.koalaplan'); sh('shell', 'am', 'start', '-n', 'com.koala.koalaplan/.MainActivity'); time.sleep(10)
 ok('plan retrouvé après redémarrage', find('Séjour') is not None); shot('7-relance')
-log = sh('logcat', '-d'); errs = [l for l in log.splitlines() if 'Uncaught' in l or ('chromium' in l and 'ERROR:' in l and 'koalaplan' in l.lower()) or 'FATAL EXCEPTION' in l]
+log = sh('logcat', '-d'); errs = [l for l in log.splitlines() if ('CONSOLE' in l and ('Uncaught' in l or 'Error' in l)) or 'FATAL EXCEPTION' in l or 'AndroidRuntime' in l and 'koalaplan' in log]
 ok('aucune erreur dans le journal', not errs, '\n'.join(errs[:10]))
 open(f'{out}/logcat.txt', 'w').write('\n'.join(l for l in log.splitlines() if 'koalaplan' in l.lower() or 'chromium' in l.lower() or 'console' in l.lower())[-60000:])
 sys.exit(1 if bad else 0)
