@@ -35,8 +35,7 @@ jobs:
       - name: Tester l'appli installee
         env: { SHOTS: shots }
         run: |
-          node tests/base.cjs "$env:LOCALAPPDATA\$env:EXE"; if ($LASTEXITCODE) { exit 1 }
-          node tests/decoupe.cjs "$env:LOCALAPPDATA\$env:EXE"; if ($LASTEXITCODE) { exit 1 }
+          foreach ($t in 'base','decoupe','murs','meubles') { node "tests/$t.cjs" "$env:LOCALAPPDATA\$env:EXE"; if ($LASTEXITCODE) { exit 1 } }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: captures, path: shots, if-no-files-found: ignore }

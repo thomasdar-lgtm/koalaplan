@@ -33,7 +33,7 @@ function sanitize(o) {
   const ids = new Map(), id = old => { const k = nid(); ids.set(old, k); return k; };
   d.walls = o.walls.map(w => ({ id: id(w.id), a: pt(w.a), b: pt(w.b), t: Math.max(1, num(w.t, 20)), off: Math.max(-200, Math.min(200, num(w.off))), al: Math.sign(num(w.al)) }));
   d.openings = arr(o.openings).filter(x => OPEN[x.kind] && ids.has(x.wall)).map(x => ({ id: nid(), kind: x.kind, wall: ids.get(x.wall), pos: num(x.pos), w: Math.max(10, num(x.w, 80)), fh: !!x.fh, fs: !!x.fs }));
-  d.items = arr(o.items).filter(x => FU.all[x.type]).map(x => ({ id: nid(), type: x.type, x: num(x.x), y: num(x.y), w: Math.max(5, num(x.w, 50)), h: Math.max(5, num(x.h, 50)), rot: num(x.rot), label: String(x.label || '').slice(0, 60) }));
+  d.items = arr(o.items).filter(x => FU.all[x.type]).map(x => ({ id: nid(), type: x.type, x: num(x.x), y: num(x.y), w: Math.max(5, num(x.w, 50)), h: Math.max(5, num(x.h, 50)), rot: num(x.rot), flip: !!x.flip, label: String(x.label || '').slice(0, 60) }));
   d.dims = arr(o.dims).map(x => ({ id: nid(), a: pt(x.a), b: pt(x.b) }));
   d.texts = arr(o.texts).map(x => ({ id: nid(), x: num(x.x), y: num(x.y), s: Math.max(5, num(x.s, 25)), text: String(x.text || '').slice(0, 300) }));
   d.names = arr(o.names).map(x => ({ x: num(x.x), y: num(x.y), name: String(x.name || '').slice(0, 60), tint: tint(x.tint) }));
@@ -68,8 +68,8 @@ function loadDoc(d, path, isDirty) {
 /* ---------- Dessin SVG ---------- */
 const CSS = `
 .w{fill:#1b2636;stroke:#1b2636;stroke-width:.7;stroke-linejoin:round}.rm{stroke:none}.th{fill:none;stroke:#2c394c;stroke-width:1.6}.op{fill:#fff;stroke:#2c394c;stroke-width:1.6}
-.it{fill:#fff;stroke:#55627a;stroke-width:1.5;color:#55627a;stroke-linejoin:round}
-.hit{fill:transparent;stroke:none}.dm{stroke:#68758b;stroke-width:1.1;fill:none}
+${FU.CSS}
+.hit,.it .hit{fill:transparent;stroke:none}.dm{stroke:#68758b;stroke-width:1.1;fill:none}
 text{font-family:'Segoe UI',Arial,sans-serif;text-anchor:middle;dominant-baseline:central;font-variant-numeric:tabular-nums}
 .tn{font-size:25px;font-weight:600;fill:#1b2636}.ta{font-size:20px;fill:#55627a}.td{font-size:16px;fill:#4a566b}.tl{font-size:14px;fill:#55627a}
 .halo{paint-order:stroke;stroke:#fff;stroke-width:5px;stroke-linejoin:round;stroke-opacity:.85}`;
@@ -109,13 +109,14 @@ function openingSVG(o, ghost) {
 }
 function itemSVG(i, ghost) {
   const f = FU.all[i.type];
-  return `<g class="it" ${ghost ? 'opacity=".7"' : `data-k="items" data-id="${i.id}"`} transform="translate(${n1(i.x)} ${n1(i.y)}) rotate(${n1(i.rot)})"><rect class="hit" x="${-i.w / 2}" y="${-i.h / 2}" width="${i.w}" height="${i.h}"/>${f.draw(i.w, i.h)}</g>` +
+  return `<g class="it" ${ghost ? 'opacity=".7"' : `data-k="items" data-id="${i.id}"`} transform="translate(${n1(i.x)} ${n1(i.y)}) rotate(${n1(i.rot)})"><rect class="hit" x="${-i.w / 2}" y="${-i.h / 2}" width="${i.w}" height="${i.h}"/><g${i.flip ? ' transform="scale(-1 1)"' : ''}>${f.draw(i.w, i.h)}</g></g>` +
     (i.label ? label(i.x, i.y, 0, esc(i.label), 'tl') : '');
 }
 function planSVG(o) {
   const g = geo(); let s = '';
   g.rooms.forEach((r, i) => { const n = nameOf(r); s += `<path class="rm" data-k="room" data-id="${i}" fill-rule="evenodd" fill="${n ? n.tint : '#fff'}" d="${path(r.poly, r.holes)}"/>`; });
-  for (const i of doc.items) s += itemSVG(i);
+  for (const i of doc.items) if (FU.all[i.type].low) s += itemSVG(i); // tapis et sols sous les meubles
+  for (const i of doc.items) if (!FU.all[i.type].low) s += itemSVG(i);
   for (const w of doc.walls) if (g.polys.has(w.id)) s += `<path class="w" data-k="walls" data-id="${w.id}" d="${path(g.polys.get(w.id))}"/>`;
   for (const f of g.fills) s += `<path class="w" pointer-events="none" d="${path(f)}"/>`;
   for (const x of doc.openings) if (wallOf(x)) s += openingSVG(x);
@@ -467,7 +468,7 @@ function slide(o, s) { // positions calées tous les 5 cm depuis le coin intéri
 }
 function snapItem(i, p) { // dos contre le mur le plus proche
   i.x = shift ? p.x : Math.round(p.x / 5) * 5; i.y = shift ? p.y : Math.round(p.y / 5) * 5;
-  if (shift || ['arbre', 'voiture', 'table', 'tableronde', 'tablebasse', 'chaise'].includes(i.type)) return;
+  if (shift || FU.all[i.type].free) return;
   let b = null, bd = 22;
   for (const w of doc.walls) {
     const W = body(w), r = G.project(p, W.a, W.b); if (r.s < 0 || r.s > G.len(w)) continue;
@@ -649,12 +650,19 @@ const fld = (l, f, v, u = 'cm', x = '') => `<label class="f"><span>${l}</span><s
 const btn = (a, t, c = '') => `<button class="b ${c}" data-a="${a}">${t}</button>`;
 const seg = (f, opts, v) => `<div class="seg">${opts.map(([k, t]) => `<button data-set="${f}" data-v="${k}" aria-pressed="${String(k) === String(v)}">${t}</button>`).join('')}</div>`;
 const cmv = v => String(Math.round(v * 10) / 10).replace('.', ',');
-function library() {
-  return FU.cats.map(c => `<h3>${c}</h3><div class="lib">${Object.entries(FU.all).filter(([, f]) => f.cat === c).map(([k, f]) => {
-    const p = f.name.startsWith('Table') && k !== 'tablebasse' ? 30 : 6;
-    return `<button data-add="${k}" aria-pressed="${!!place && place.type === k}"><svg viewBox="${-f.w / 2 - p} ${-f.h / 2 - p} ${f.w + 2 * p} ${f.h + 2 * p}"><g fill="none" stroke="currentColor" stroke-width="${Math.max(f.w, f.h) / 38}">${f.draw(f.w, f.h)}</g></svg>${f.name}</button>`;
-  }).join('')}</div>`).join('');
+let libCat = 'Salon', libQ = '';
+const plain = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+function libGrid() {
+  const q = plain(libQ.trim()), L = Object.entries(FU.all).filter(([, f]) => (q ? plain(f.name + ' ' + f.cat).includes(q) : f.cat === libCat));
+  return L.map(([k, f]) => { const p = f.pad, m = Math.max(f.w, f.h) + 2 * p; return `<button data-add="${k}" aria-pressed="${!!place && place.type === k}" title="${esc(f.name)} (${f.w} × ${f.h} cm)"><svg viewBox="${-m / 2} ${-m / 2} ${m} ${m}"><g class="it">${f.draw(f.w, f.h)}</g></svg>${f.name}</button>`; }).join('') || '<p class="n">Aucun meuble trouvé.</p>';
 }
+function library() {
+  return `<input id="libq" type="search" placeholder="Chercher un meuble" aria-label="Chercher un meuble" value="${esc(libQ)}"><div class="chips cats">${FU.cats.map(c => `<button data-cat="${c}" aria-pressed="${!libQ && c === libCat}">${c}</button>`).join('')}</div><div class="lib">${libGrid()}</div>`;
+}
+$('#panel').addEventListener('input', e => {
+  if (e.target.id !== 'libq') return; libQ = e.target.value; $('#panel .lib').innerHTML = libGrid();
+  document.querySelectorAll('[data-cat]').forEach(b => b.setAttribute('aria-pressed', !libQ && b.dataset.cat === libCat));
+});
 function alignUI(w) {
   const has = alignRef(w).ref; if (!has && !w.off) return '<p class="n">Alignement possible quand un mur d’une autre épaisseur est dans le prolongement.</p>';
   const d = G.dirOf(w.a, w.b), hor = Math.abs(d.x) > .7, first = (hor ? d.x : -d.y) > 0 ? -1 : 1; // côté haut ou gauche
@@ -677,7 +685,7 @@ function panel() {
   else if (o && sel.k === 'openings') {
     const e = wallEnds(wallOf(o)), D = !['fenetre', 'baie'].includes(o.kind);
     h = `<h2>${OPEN[o.kind].name}</h2>` + seg('okind', Object.entries(OPEN).filter(([k]) => ['fenetre', 'baie'].includes(k) !== D).map(([k, v]) => [k, v.name]), o.kind) + fld('Largeur', 'ow', cmv(o.w)) + fld('Distance au coin', 'opos', cmv(o.pos - o.w / 2 - e.s)) + `<div class="row">${btn('center', 'Centrer')}${o.kind === 'fenetre' || o.kind === 'passage' ? '' : btn('fh', 'Inverser côté') + btn('fs', 'Inverser sens')}</div>${btn('del', 'Supprimer', 'red')}`;
-  } else if (o && sel.k === 'items') h = `<h2>${FU.all[o.type].name}</h2>${fld('Largeur', 'w', cmv(o.w))}${fld('Profondeur', 'h', cmv(o.h))}${fld('Rotation', 'rot', cmv(o.rot), '°')}<label class="f"><span>Étiquette</span><span class="i"><input data-f="label" value="${esc(o.label || '')}"></span></label><div class="row">${btn('rot', 'Tourner')}${btn('dup', 'Dupliquer')}</div>${btn('del', 'Supprimer', 'red')}`;
+  } else if (o && sel.k === 'items') h = `<h2>${FU.all[o.type].name}</h2>${fld('Largeur', 'w', cmv(o.w))}${fld('Profondeur', 'h', cmv(o.h))}${fld('Rotation', 'rot', cmv(o.rot), '°')}<label class="f"><span>Étiquette</span><span class="i"><input data-f="label" value="${esc(o.label || '')}"></span></label><div class="row">${btn('rot', 'Tourner')}${btn('flip', 'Miroir')}${btn('dup', 'Dupliquer')}</div>${btn('del', 'Supprimer', 'red')}`;
   else if (o && sel.k === 'texts') h = `<h2>Texte</h2><label class="f"><span>Contenu</span><span class="i"><input data-f="text" value="${esc(o.text)}"></span></label>${fld('Taille', 's', cmv(o.s))}${btn('del', 'Supprimer', 'red')}`;
   else if (o && sel.k === 'dims') h = `<h2>Cote</h2><p class="big">${met(G.dist(o.a, o.b))} m</p>${btn('del', 'Supprimer', 'red')}`;
   else {
@@ -707,14 +715,15 @@ function setName(r, ch) {
 $('#panel').addEventListener('click', e => {
   const b = e.target.closest('button,tr[data-room]'); if (!b) return; const d = b.dataset, o = selObj(), r = selRoom();
   if (d.room) { sel = { k: 'room', p: { ...geo().rooms[+d.room].label } }; render(); panel(); }
-  if (d.add) { const f = FU.all[d.add]; setTool('meuble'); place = { type: d.add, x: 1e5, y: 1e5, w: f.w, h: f.h, rot: 0, label: '' }; cur = null; panel(); }
+  if (d.add) { const f = FU.all[d.add]; setTool('meuble'); place = { type: d.add, x: 1e5, y: 1e5, w: f.w, h: f.h, rot: 0, flip: false, label: '' }; cur = null; panel(); }
+  if (d.cat) { libCat = d.cat; libQ = ''; panel(); }
   if (d.name && r) setName(r, { name: d.name }); if (d.tint && r) setName(r, { tint: d.tint });
   if (d.set === 't') { if (o && sel.k === 'walls') { o.t = +d.v; commit(); } else { wallT = +d.v; panel(); } }
   if (d.set === 'al' && o) { setAlign(o, +d.v); commit(); }
   if (d.set === 'kind') { if (tool === 'porte') doorKind = d.v; else winKind = d.v; panel(); }
   if (d.set === 'okind') { o.kind = d.v; commit(); }
   if (d.a === 'cut') setTool('decoupe'); if (d.a === 'gomme') setTool('gomme');
-  if (d.a === 'del') del(); if (d.a === 'dup') duplicate(); if (d.a === 'rot') rotate90();
+  if (d.a === 'del') del(); if (d.a === 'dup') duplicate(); if (d.a === 'rot') rotate90(); if (d.a === 'flip' && o) { o.flip = !o.flip; commit(); }
   if (d.a === 'fh') { o.fh = !o.fh; commit(); } if (d.a === 'fs') { o.fs = !o.fs; commit(); }
   if (d.a === 'center') { const w = wallEnds(wallOf(o)); o.pos = G.r1((w.s + w.e) / 2); clampOpen(o); commit(); }
   b.blur && b.blur();
@@ -768,9 +777,10 @@ function example() {
   wallT = 10; [[[600, 0], [600, 720]], [[600, 330], [1020, 330]], [[600, 430], [1020, 430]], [[820, 430], [820, 720]], [[0, 430], [260, 430]]].forEach(([a, b]) => addWall({ x: a[0], y: a[1] }, { x: b[0], y: b[1] }));
   wallT = t0; const W = doc.walls, op = (w, kind, pos, w2, fh, fs) => d.openings.push({ id: nid(), kind, wall: W[w].id, pos, w: w2 || OPEN[kind].w, fh: !!fh, fs: !!fs });
   op(0, 'fenetre', 810, 140); op(0, 'fenetre', 200); op(2, 'baie', 720); op(3, 'fenetre', 120, 100); op(1, 'porte', 380, 90, true); op(4, 'porte', 380, 83, false, false); op(5, 'porte', 70, 83, false, true); op(6, 'porte', 70, 73); op(6, 'porte', 300, 73);
-  const it = (type, x, y, rot, w, h) => { const f = FU.all[type]; d.items.push({ id: nid(), type, x, y, w: w || f.w, h: h || f.h, rot: rot || 0, label: '' }); };
-  it('lit2', 900, 110, 0); it('armoire', 635, 130, 270, 180, 60); it('canape', 440, 560, 90); it('tablebasse', 320, 560, 90); it('tv', 30, 580, 270); it('table', 430, 210, 90); it('evier', 60, 40, 0); it('plaque', 140, 40, 0); it('frigo', 320, 43, 0); it('plan', 230, 40, 0);
-  it('baignoire', 715, 672, 180); it('lavabo', 630, 560, 270); it('wc', 920, 676, 180); it('lavelinge', 980, 560, 90);
+  const it = (type, x, y, rot, w, h) => { const f = FU.all[type]; d.items.push({ id: nid(), type, x, y, w: w || f.w, h: h || f.h, rot: rot || 0, flip: false, label: '' }); };
+  it('tapis', 330, 560, 90); it('lit2', 900, 110, 0); it('chevet', 800, 30, 0); it('chevet', 990, 30, 0); it('dressing', 635, 120, 270, 180, 60); it('canape', 440, 560, 90); it('tablebasse', 320, 560, 90); it('tv', 31, 570, 270); it('plante', 45, 675, 0); it('lampadaire', 455, 685, 0);
+  it('table', 440, 215, 90); it('evier', 60, 40, 0); it('plaque', 140, 40, 0); it('plan', 230, 40, 0); it('frigo', 320, 43, 0); it('cheminee', 35, 270, 270);
+  it('baignoire', 715, 672, 180); it('vasque', 629, 575, 270); it('wc', 920, 676, 180); it('lavelinge', 980, 560, 90);
   d.names = [[300, 520, 'Séjour'], [810, 180, 'Chambre'], [810, 380, 'Couloir'], [710, 570, 'Salle de bain'], [920, 570, 'WC']].map(([x, y, name], i) => ({ x, y, name, tint: ['#ffffff', '#f6ecd9', '#ffffff', '#dfeaf7', '#dfeaf7'][i] }));
   loadDoc(d, null, false); commit(); undoS = []; setDirty(false); autosave();
 }

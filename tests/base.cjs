@@ -39,7 +39,7 @@ const T=fs.mkdtempSync(path.join(os.tmpdir(),'kp-')),SHOT=process.env.SHOTS||T;f
  ok('mur 350',await ev('G.len(doc.walls.at(-1))')==350);await p.keyboard.press('Escape');await p.keyboard.press('Escape');
  await p.click('#panel [data-a=del]').catch(()=>{});
  // meuble contre mur
- await p.keyboard.press('Escape');await p.click('[data-add=lit2]');await cl(-100,-90);
+ await p.keyboard.press('Escape');await p.click('[data-cat="Chambre"]');await p.click('[data-add=lit2]');await cl(-100,-90);
  const it=await ev('doc.items[0]');ok('lit collé au mur haut',Math.abs(it.y-it.h/2+190)<.2,JSON.stringify(it));
  await p.keyboard.press('r');ok('tourner',await ev('doc.items[0].rot')==90);await p.keyboard.press('Control+d');ok('dupliquer',await ev('doc.items.length')==2);await p.keyboard.press('Delete');ok('suppr',await ev('doc.items.length')==1);
  // cote + texte
