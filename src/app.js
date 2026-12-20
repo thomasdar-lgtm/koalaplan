@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.4.0';
 const G = window.Geo, FU = window.Furniture;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -29,14 +29,14 @@ function sanitize(o) {
   const arr = a => (Array.isArray(a) ? a : []);
   const tint = c => (TINTS.includes(c) ? c : TINTS[0]);
   const d = blank();
-  d.name = String(o.name || 'Plan').slice(0, 120);
+  d.name = String(o.name || 'Plan').slice(0, 120); if (o.H) d.H = Math.max(180, Math.min(1000, num(o.H, 250)));
   const ids = new Map(), id = old => { const k = nid(); ids.set(old, k); return k; };
   d.walls = o.walls.map(w => ({ id: id(w.id), a: pt(w.a), b: pt(w.b), t: Math.max(1, num(w.t, 20)), off: Math.max(-200, Math.min(200, num(w.off))), al: Math.sign(num(w.al)) }));
-  d.openings = arr(o.openings).filter(x => OPEN[x.kind] && ids.has(x.wall)).map(x => ({ id: nid(), kind: x.kind, wall: ids.get(x.wall), pos: num(x.pos), w: Math.max(10, num(x.w, 80)), fh: !!x.fh, fs: !!x.fs }));
+  d.openings = arr(o.openings).filter(x => OPEN[x.kind] && ids.has(x.wall)).map(x => ({ id: nid(), kind: x.kind, wall: ids.get(x.wall), pos: num(x.pos), w: Math.max(10, num(x.w, 80)), fh: !!x.fh, fs: !!x.fs, ...(x.high ? { high: Math.max(20, Math.min(900, num(x.high, 200))) } : {}), ...(x.sill != null && x.kind === 'fenetre' ? { sill: Math.max(0, Math.min(800, num(x.sill, 95))) } : {}) }));
   d.items = arr(o.items).filter(x => FU.all[x.type]).map(x => ({ id: nid(), type: x.type, x: num(x.x), y: num(x.y), w: Math.max(5, num(x.w, 50)), h: Math.max(5, num(x.h, 50)), rot: num(x.rot), flip: !!x.flip, label: String(x.label || '').slice(0, 60) }));
   d.dims = arr(o.dims).map(x => ({ id: nid(), a: pt(x.a), b: pt(x.b) }));
   d.texts = arr(o.texts).map(x => ({ id: nid(), x: num(x.x), y: num(x.y), s: Math.max(5, num(x.s, 25)), text: String(x.text || '').slice(0, 300) }));
-  d.names = arr(o.names).map(x => ({ x: num(x.x), y: num(x.y), name: String(x.name || '').slice(0, 60), tint: tint(x.tint) }));
+  d.names = arr(o.names).map(x => ({ x: num(x.x), y: num(x.y), name: String(x.name || '').slice(0, 60), tint: tint(x.tint), ...(['parquet', 'carrelage', 'beton'].includes(x.sol) ? { sol: x.sol } : {}) }));
   return d;
 }
 function nameOf(room) { return doc.names.find(n => G.inside(n, room.poly) && !room.holes.some(h => G.inside(n, h))); }
@@ -56,11 +56,12 @@ function setDirty(v) {
 }
 function autosave() { try { localStorage.setItem('kp', JSON.stringify({ doc, filePath, dirty })); } catch (e) { toast('Sauvegarde automatique impossible'); } }
 function timeTravel(from, to) {
-  if (!from.length) return;
+  if (!from.length) return; View3D.close();
   cancelDraw(); to.push(lastSnap); lastSnap = from.pop(); doc = JSON.parse(lastSnap); cache = null; sel = null;
   setDirty(true); autosave(); render(); panel();
 }
 function loadDoc(d, path, isDirty) {
+  View3D.close();
   doc = d; filePath = path || null; undoS = []; redoS = []; lastSnap = JSON.stringify(doc); cache = null; sel = null; cancelDraw(); setTool('select');
   setDirty(!!isDirty); autosave(); fit(); panel();
 }
@@ -623,6 +624,7 @@ window.addEventListener('keydown', e => {
   if (c && key === 's') { e.preventDefault(); if (inField) e.target.blur(); save(e.shiftKey); return; }
   if (c && key === 'o') { e.preventDefault(); openFile(); return; }
   if (c && key === 'n') { e.preventDefault(); newDoc(); return; }
+  if (View3D.opened) return;
   if (inField) { if (e.key === 'Enter' || e.key === 'Escape') e.target.blur(); return; }
   if (c) {
     if (key === 'z') { e.preventDefault(); e.shiftKey ? timeTravel(redoS, undoS) : timeTravel(undoS, redoS); }
@@ -680,11 +682,11 @@ function panel() {
     const n = nameOf(r) || { name: '', tint: TINTS[0] }, q = roomIsRect(r) && rectSides(r);
     h = `<h2>Pièce</h2><p class="big">${m2(r.area)}</p><label class="f"><span>Nom</span><span class="i"><input data-f="name" value="${esc(n.name)}" placeholder="Sans nom"></span></label><div class="chips">${ROOM_NAMES.map(x => `<button data-name="${x}">${x}</button>`).join('')}</div>` +
       (q ? fld('Largeur intérieure', 'rw', cmv(G.dist(q.W.p, q.W.q))) + fld('Profondeur intérieure', 'rh', cmv(G.dist(q.H.p, q.H.q))) : '') +
-      btn('cut', 'Retirer un angle') + `<p class="l">Couleur du sol</p><div class="tints">${TINTS.map((c, i) => `<button data-tint="${c}" style="background:${c}" aria-label="Couleur ${i + 1}" aria-pressed="${c === n.tint}"></button>`).join('')}</div>`;
+      btn('cut', 'Retirer un angle') + `<p class="l">Couleur du sol</p><div class="tints">${TINTS.map((c, i) => `<button data-tint="${c}" style="background:${c}" aria-label="Couleur ${i + 1}" aria-pressed="${c === n.tint}"></button>`).join('')}</div><p class="l">Sol en 3D</p>` + seg('sol', [['', 'Auto'], ['parquet', 'Parquet'], ['carrelage', 'Carrelage'], ['beton', 'Béton']], n.sol || '');
   } else if (o && sel.k === 'walls') h = `<h2>Mur</h2>${fld('Longueur (à l’axe)', 'len', cmv(G.len(o)))}${thick(o.t)}${fld('Autre épaisseur', 'wt', cmv(o.t))}${alignUI(o)}<div class="row">${btn('gomme', 'Retirer un pan')}</div>${btn('del', 'Supprimer tout le mur', 'red')}`;
   else if (o && sel.k === 'openings') {
     const e = wallEnds(wallOf(o)), D = !['fenetre', 'baie'].includes(o.kind);
-    h = `<h2>${OPEN[o.kind].name}</h2>` + seg('okind', Object.entries(OPEN).filter(([k]) => ['fenetre', 'baie'].includes(k) !== D).map(([k, v]) => [k, v.name]), o.kind) + fld('Largeur', 'ow', cmv(o.w)) + fld('Distance au coin', 'opos', cmv(o.pos - o.w / 2 - e.s)) + `<div class="row">${btn('center', 'Centrer')}${o.kind === 'fenetre' || o.kind === 'passage' ? '' : btn('fh', 'Inverser côté') + btn('fs', 'Inverser sens')}</div>${btn('del', 'Supprimer', 'red')}`;
+    h = `<h2>${OPEN[o.kind].name}</h2>` + seg('okind', Object.entries(OPEN).filter(([k]) => ['fenetre', 'baie'].includes(k) !== D).map(([k, v]) => [k, v.name]), o.kind) + fld('Largeur', 'ow', cmv(o.w)) + fld('Distance au coin', 'opos', cmv(o.pos - o.w / 2 - e.s)) + fld('Hauteur (3D)', 'ohigh', cmv(o.high || (o.kind === 'fenetre' ? 120 : ['baie', 'passage'].includes(o.kind) ? 215 : 204))) + (o.kind === 'fenetre' ? fld('Allège (3D)', 'osill', cmv(o.sill == null ? 95 : o.sill)) : '') + `<div class="row">${btn('center', 'Centrer')}${o.kind === 'fenetre' || o.kind === 'passage' ? '' : btn('fh', 'Inverser côté') + btn('fs', 'Inverser sens')}</div>${btn('del', 'Supprimer', 'red')}`;
   } else if (o && sel.k === 'items') h = `<h2>${FU.all[o.type].name}</h2>${fld('Largeur', 'w', cmv(o.w))}${fld('Profondeur', 'h', cmv(o.h))}${fld('Rotation', 'rot', cmv(o.rot), '°')}<label class="f"><span>Étiquette</span><span class="i"><input data-f="label" value="${esc(o.label || '')}"></span></label><div class="row">${btn('rot', 'Tourner')}${btn('flip', 'Miroir')}${btn('dup', 'Dupliquer')}</div>${btn('del', 'Supprimer', 'red')}`;
   else if (o && sel.k === 'texts') h = `<h2>Texte</h2><label class="f"><span>Contenu</span><span class="i"><input data-f="text" value="${esc(o.text)}"></span></label>${fld('Taille', 's', cmv(o.s))}${btn('del', 'Supprimer', 'red')}`;
   else if (o && sel.k === 'dims') h = `<h2>Cote</h2><p class="big">${met(G.dist(o.a, o.b))} m</p>${btn('del', 'Supprimer', 'red')}`;
@@ -702,10 +704,11 @@ $('#panel').addEventListener('change', e => {
   if (f === 'label' && o) { o.label = raw.trim(); commit(); return; }
   if (f === 'rot' && o && Number.isFinite(v)) { o.rot = ((v % 360) + 360) % 360; commit(); return; }
   if (f === 'opos' && o && v >= 0) { o.pos = wallEnds(wallOf(o)).s + v + o.w / 2; clampOpen(o); commit(); return; }
+  if (f === 'osill' && o && v >= 0 && v <= 800) { o.sill = v; commit(); return; }
   if (!ok) { toast('Valeur en centimètres attendue'); panel(); return; }
   if (f === 'wallT') { wallT = Math.min(100, v); panel(); return; }
   if (f === 'rw' && r) setRoomSide(r, 'W', v); if (f === 'rh' && r) setRoomSide(r, 'H', v);
-  if (o) { if (f === 'len') setWallLength(o, v); if (f === 'wt') o.t = Math.min(100, v); if (f === 'ow') { o.w = v; clampOpen(o); } if (f === 'w' || f === 'h' || f === 's') o[f] = v; }
+  if (o) { if (f === 'len') setWallLength(o, v); if (f === 'wt') o.t = Math.min(100, v); if (f === 'ow') { o.w = v; clampOpen(o); } if (f === 'ohigh') o.high = Math.max(20, Math.min(900, v)); if (f === 'w' || f === 'h' || f === 's') o[f] = v; }
   commit();
 });
 function setName(r, ch) {
@@ -720,8 +723,9 @@ $('#panel').addEventListener('click', e => {
   if (d.name && r) setName(r, { name: d.name }); if (d.tint && r) setName(r, { tint: d.tint });
   if (d.set === 't') { if (o && sel.k === 'walls') { o.t = +d.v; commit(); } else { wallT = +d.v; panel(); } }
   if (d.set === 'al' && o) { setAlign(o, +d.v); commit(); }
+  if (d.set === 'sol' && r) setName(r, { sol: d.v || undefined });
   if (d.set === 'kind') { if (tool === 'porte') doorKind = d.v; else winKind = d.v; panel(); }
-  if (d.set === 'okind') { o.kind = d.v; commit(); }
+  if (d.set === 'okind') { o.kind = d.v; delete o.high; delete o.sill; commit(); }
   if (d.a === 'cut') setTool('decoupe'); if (d.a === 'gomme') setTool('gomme');
   if (d.a === 'del') del(); if (d.a === 'dup') duplicate(); if (d.a === 'rot') rotate90(); if (d.a === 'flip' && o) { o.flip = !o.flip; commit(); }
   if (d.a === 'fh') { o.fh = !o.fh; commit(); } if (d.a === 'fs') { o.fs = !o.fs; commit(); }

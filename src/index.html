@@ -27,6 +27,9 @@ nav svg,.h svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:rou
 main{position:relative;overflow:hidden;background:#eef1f6}#cv{width:100%;height:100%;display:block;touch-action:none}
 #hud{position:absolute;background:var(--navy);padding:5px 9px;border-radius:7px;pointer-events:none;white-space:nowrap}#hud b{font-size:15px}#hud span{color:var(--mu);margin-left:5px}
 #empty{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;pointer-events:none;color:#1b2636;text-align:center}#empty h2{font:900 26px Raleway;margin:0 0 6px}#empty p{margin:0 0 18px;color:#55627a;font-size:14px}#empty div{display:flex;gap:8px;pointer-events:auto}#empty .h{height:40px;padding:0 18px;border-radius:9px}#empty .o{border:1px solid #9aa7bd;color:#1b2636}#empty .o:hover{background:#fff}
+#v3{position:fixed;top:56px;bottom:28px;left:0;right:0;display:flex;flex-direction:column;min-height:0;z-index:5;background:var(--navy)}#v3b{display:flex;align-items:center;gap:12px;padding:6px 14px;border-bottom:1px solid var(--ln)}.sg{display:flex;gap:3px;background:var(--n2);border-radius:9px;padding:3px}.sg button{height:32px;padding:0 13px;border-radius:7px;font-weight:600}.sg button:hover{background:var(--n3)}.sg button[aria-pressed=true]{background:var(--ye);color:#00071a}#v3b label{color:var(--mu)}#v3h{width:58px;background:var(--n2);border:1px solid var(--ln);border-radius:6px;padding:6px 8px;text-align:right;color:var(--tx);user-select:text;margin:0 4px}
+#v3s{position:relative;flex:1;min-height:0;overflow:hidden;background:#dfe7f1}#v3s canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}#v3s canvas:active{cursor:grabbing}.lb{position:absolute;left:0;top:0;padding:5px 10px;border-radius:8px;background:#00071ad9;font-weight:600;line-height:1.25;text-align:center;white-space:nowrap}.lb:hover{background:var(--n3)}.lb span{display:block;font-weight:400;color:#c4cee4}
+#v3r{position:absolute;left:12px;right:12px;top:12px;display:flex;flex-wrap:wrap;gap:6px}#v3r button{background:#00071ad9;height:34px;padding:0 13px;border-radius:8px;font-weight:600}#v3r button:hover{background:var(--n3)}#v3t{position:absolute;left:12px;bottom:12px;margin:0;background:#00071ad9;padding:7px 12px;border-radius:9px;pointer-events:none}#v3x{position:absolute;inset:0;display:grid;place-content:center;background:#dfe7f1;color:#1b2636;font-size:16px}
 #zoom{position:absolute;right:12px;bottom:12px;display:flex;align-items:center;background:var(--navy);border-radius:9px;padding:3px}#zoom .h{height:30px}#zoomv{width:48px;text-align:center;color:var(--mu)}
 #scale{position:absolute;left:14px;bottom:14px;color:#1b2636;pointer-events:none}#scale i{display:block;height:6px;border:solid #1b2636;border-width:0 1.5px 1.5px}#scale b{font-size:12px}
 #toast{position:absolute;left:50%;top:16px;transform:translate(-50%,-60px);background:var(--navy);padding:10px 16px;border-radius:9px;transition:transform .2s;max-width:80%}#toast.on{transform:translate(-50%,0)}
@@ -52,6 +55,7 @@ footer{grid-column:1/-1;border-top:1px solid var(--ln);display:flex;align-items:
   <button class="h ic" id="undo" title="Annuler (Ctrl+Z)" aria-label="Annuler"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3"/></svg></button>
   <button class="h ic" id="redo" title="Rétablir (Ctrl+Y)" aria-label="Rétablir"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5M20 9H10a6 6 0 000 12h3"/></svg></button>
   <button class="h" id="dims" aria-pressed="true" title="Afficher ou masquer les cotes automatiques">Cotes</button>
+  <button class="h" id="v3d" aria-pressed="false" title="Voir le plan en 3D et le visiter">Vue 3D</button>
   <button class="h" id="new" title="Ctrl+N">Nouveau</button><button class="h" id="open" title="Ctrl+O">Ouvrir</button><button class="h" id="save" title="Ctrl+S">Enregistrer</button>
   <div class="menu"><button class="h y" id="export">Exporter</button><div id="exp" hidden><button id="pdf4">PDF à l’échelle, A4</button><button id="pdf3">PDF à l’échelle, A3</button><button id="png">Image PNG</button></div></div>
 </header>
@@ -75,7 +79,11 @@ footer{grid-column:1/-1;border-top:1px solid var(--ln);display:flex;align-items:
   <div id="toast" role="status"></div>
 </main>
 <aside id="panel"></aside>
+<section id="v3" aria-label="Vue 3D" hidden>
+  <div id="v3b"><div class="sg"><button id="v3-over">Ensemble</button><button id="v3-top">De dessus</button><button id="v3-walk">Visiter</button></div><div class="sg" id="v3w"><button id="v3-cut">Murs coupés</button><button id="v3-full">Murs entiers</button></div><label>Sous plafond <input id="v3h" inputmode="decimal"> cm</label><span class="sp"></span><button class="h" id="v3-img">Image PNG</button></div>
+  <div id="v3s"><div id="v3l"></div><div id="v3r" hidden></div><p id="v3t"></p><div id="v3x">Construction de la vue 3D…</div></div>
+</section>
 <footer><span id="hint"></span><span id="coord"></span><button id="ver" title="Rechercher une mise à jour"></button></footer>
-<script src="geometry.js"></script><script src="furniture.js"></script><script src="app.js"></script>
+<script src="geometry.js"></script><script src="furniture.js"></script><script src="view3d.js"></script><script src="app.js"></script>
 </body>
 </html>
