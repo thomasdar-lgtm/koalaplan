@@ -8,6 +8,9 @@
   const cross = (a, b) => a.x * b.y - a.y * b.x;
   const dot = (a, b) => a.x * b.x + a.y * b.y;
 
+  // demi-épaisseur du côté s (+1 : côté de la normale (-dy, dx), -1 : l'autre)
+  const half = (w, s) => w.t / 2 + s * (w.off || 0);
+
   function project(p, a, b) {
     const l = dist(a, b), d = dirOf(a, b);
     const s = (p.x - a.x) * d.x + (p.y - a.y) * d.y;
@@ -50,7 +53,7 @@
       for (const end of ['a', 'b']) {
         const P = w[end], Q = w[end === 'a' ? 'b' : 'a'], d = dirOf(P, Q), k = key(P);
         if (!nodes.has(k)) nodes.set(k, []);
-        nodes.get(k).push({ w, end, P, d, h: w.t / 2, ang: Math.atan2(d.y, d.x) });
+        nodes.get(k).push({ w, end, P, d, hp: half(w, end === 'a' ? 1 : -1), hm: half(w, end === 'a' ? -1 : 1), ang: Math.atan2(d.y, d.x) });
       }
     }
     for (const L of nodes.values()) {
@@ -58,10 +61,10 @@
       const pts = [];
       for (let i = 0; i < L.length; i++) {
         const A = L[i], B = L[(i + 1) % L.length], P = A.P;
-        const pa = { x: P.x - A.d.y * A.h, y: P.y + A.d.x * A.h };
-        const pb = { x: P.x + B.d.y * B.h, y: P.y - B.d.x * B.h };
+        const pa = { x: P.x - A.d.y * A.hp, y: P.y + A.d.x * A.hp };
+        const pb = { x: P.x + B.d.y * B.hm, y: P.y - B.d.x * B.hm };
         let X = L.length > 1 ? lineX(pa, A.d, pb, B.d) : null;
-        if (X && dist(X, P) > 5 * Math.max(A.h, B.h)) X = null;
+        if (X && dist(X, P) > 5 * Math.max(Math.abs(A.hp), Math.abs(B.hm), 4)) X = null;
         out.get(A.w.id)[A.end + '+'] = X || pa;
         out.get(B.w.id)[B.end + '-'] = X || pb;
         pts.push(X || pa); if (!X) pts.push(pb);
@@ -116,7 +119,7 @@
         const cur = nodeAt({ x: w.a.x + d.x * s, y: w.a.y + d.y * s });
         if (cur !== prev) {
           const k = Math.min(cur, prev) + '_' + Math.max(cur, prev);
-          if (!edges.has(k) || edges.get(k).t < w.t) edges.set(k, { u: prev, v: cur, t: w.t });
+          if (!edges.has(k) || edges.get(k).t < w.t) edges.set(k, { u: prev, v: cur, t: w.t, hl: half(w, 1), hr: half(w, -1) });
           prev = cur;
         }
       }
@@ -130,12 +133,12 @@
       changed = keep.length !== E.length; E = keep;
     }
     const outE = new Map();
-    const add = (u, v, t) => {
+    const add = (u, v, h) => {
       if (!outE.has(u)) outE.set(u, []);
       const d = dirOf(nodes[u], nodes[v]);
-      outE.get(u).push({ u, v, h: t / 2, d, p: nodes[u], ang: Math.atan2(d.y, d.x), used: false });
+      outE.get(u).push({ u, v, h, d, p: nodes[u], ang: Math.atan2(d.y, d.x), used: false });
     };
-    for (const e of E) { add(e.u, e.v, e.t); add(e.v, e.u, e.t); }
+    for (const e of E) { add(e.u, e.v, e.hl); add(e.v, e.u, e.hr); }
     for (const L of outE.values()) L.sort((m, n) => m.ang - n.ang);
     const pos = [], neg = [];
     for (const L of outE.values()) for (const st of L) {
@@ -192,5 +195,5 @@
     return free.filter(([m, n]) => n - m > 1).map(([m, n]) => [m, n].map(s => ({ x: r1(a.x + d.x * s), y: r1(a.y + d.y * s) })));
   }
 
-  root.Geo = { r1, key, dist, len, dirOf, cross, dot, project, lineX, area, inside, edgeDist, wallPolys, findRooms, uncovered };
+  root.Geo = { half, r1, key, dist, len, dirOf, cross, dot, project, lineX, area, inside, edgeDist, wallPolys, findRooms, uncovered };
 })(typeof window !== 'undefined' ? window : globalThis);

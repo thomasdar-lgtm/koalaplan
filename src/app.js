@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.3.0';
 const G = window.Geo, FU = window.Furniture;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -31,7 +31,7 @@ function sanitize(o) {
   const d = blank();
   d.name = String(o.name || 'Plan').slice(0, 120);
   const ids = new Map(), id = old => { const k = nid(); ids.set(old, k); return k; };
-  d.walls = o.walls.map(w => ({ id: id(w.id), a: pt(w.a), b: pt(w.b), t: Math.max(1, num(w.t, 20)) }));
+  d.walls = o.walls.map(w => ({ id: id(w.id), a: pt(w.a), b: pt(w.b), t: Math.max(1, num(w.t, 20)), off: Math.max(-200, Math.min(200, num(w.off))), al: Math.sign(num(w.al)) }));
   d.openings = arr(o.openings).filter(x => OPEN[x.kind] && ids.has(x.wall)).map(x => ({ id: nid(), kind: x.kind, wall: ids.get(x.wall), pos: num(x.pos), w: Math.max(10, num(x.w, 80)), fh: !!x.fh, fs: !!x.fs }));
   d.items = arr(o.items).filter(x => FU.all[x.type]).map(x => ({ id: nid(), type: x.type, x: num(x.x), y: num(x.y), w: Math.max(5, num(x.w, 50)), h: Math.max(5, num(x.h, 50)), rot: num(x.rot), label: String(x.label || '').slice(0, 60) }));
   d.dims = arr(o.dims).map(x => ({ id: nid(), a: pt(x.a), b: pt(x.b) }));
@@ -42,7 +42,7 @@ function sanitize(o) {
 function nameOf(room) { return doc.names.find(n => G.inside(n, room.poly) && !room.holes.some(h => G.inside(n, h))); }
 
 function commit() {
-  cache = null;
+  realign(); cache = null;
   for (const r of geo().rooms) { const n = nameOf(r); if (n) { n.x = r.label.x; n.y = r.label.y; } }
   const s = JSON.stringify(doc);
   if (s !== lastSnap) { undoS.push(lastSnap); if (undoS.length > 200) undoS.shift(); redoS = []; lastSnap = s; setDirty(true); }
@@ -88,10 +88,12 @@ function dimLine(a, b, off) {
   const k = off ? 12 : 0;
   return `<path class="dm" d="${s}"/>` + label((A.x + B.x) / 2 + n.x * k, (A.y + B.y) / 2 + n.y * k, tAng(a, b), met(l), 'td');
 }
+// axe réel du corps du mur (décalé quand le mur est aligné sur une face de son voisin)
+function body(w) { const d = G.dirOf(w.a, w.b), k = w.off || 0, f = p => ({ x: p.x - d.y * k, y: p.y + d.x * k }); return { a: f(w.a), b: f(w.b) }; }
 function wallOf(o) { return doc.walls.find(w => w.id === o.wall); }
 function openingXf(o) {
-  const w = wallOf(o), d = G.dirOf(w.a, w.b), a = Math.atan2(d.y, d.x) * 180 / Math.PI;
-  return { w, t: w.t, x: w.a.x + d.x * o.pos, y: w.a.y + d.y * o.pos, d, xf: `translate(${n1(w.a.x + d.x * o.pos)} ${n1(w.a.y + d.y * o.pos)}) rotate(${n1(a)})` };
+  const w = wallOf(o), B = body(w), d = G.dirOf(w.a, w.b), a = Math.atan2(d.y, d.x) * 180 / Math.PI;
+  return { w, t: w.t, x: B.a.x + d.x * o.pos, y: B.a.y + d.y * o.pos, d, xf: `translate(${n1(B.a.x + d.x * o.pos)} ${n1(B.a.y + d.y * o.pos)}) rotate(${n1(a)})` };
 }
 function openingSVG(o, ghost) {
   const { t, xf } = openingXf(o), w = o.w, x = -w / 2, y = -t / 2; let s = `<rect x="${x}" y="${y - .3}" width="${w}" height="${t + .6}" fill="#fff"/>`;
@@ -198,7 +200,7 @@ function overlay() {
   if (rm) s += `<path d="${path(rm.poly, rm.holes)}" fill="${SEL}" fill-opacity=".07" stroke="${SEL}" stroke-width="${lw}" pointer-events="none"/>`;
   if (o && sel.k === 'walls') {
     const q = geo().polys.get(o.id);
-    if (q) s += `<path d="${path(q)}" fill="${SEL}" fill-opacity=".55" stroke="${SEL}" stroke-width="${lw}" pointer-events="none"/>` + handle(o.a, 'a') + handle(o.b, 'b');
+    if (q) s += `<path d="${path(q)}" fill="${SEL}" fill-opacity=".55" stroke="${SEL}" stroke-width="${lw}" pointer-events="none"/>` + handle(body(o).a, 'a') + handle(body(o).b, 'b');
   }
   if (o && sel.k === 'openings' && wallOf(o)) s += openSel(o);
   if (o && sel.k === 'items') {
@@ -207,6 +209,10 @@ function overlay() {
   }
   if (o && sel.k === 'dims') s += handle(o.a, 'a') + handle(o.b, 'b');
   if (o && sel.k === 'texts') { const w = Math.max(30, o.text.length * o.s * .6); s += `<rect x="${o.x - w / 2}" y="${o.y - o.s * .8}" width="${w}" height="${o.s * 1.6}" fill="none" stroke="${SEL}" stroke-width="${lw}" pointer-events="none"/>`; }
+  if (tool === 'gomme' && draft && draft.era) {
+    const { w, m, n } = draft.era, B = body(w), d = G.dirOf(B.a, B.b), q = v => `${n1(B.a.x + d.x * v)},${n1(B.a.y + d.y * v)}`;
+    s += `<polyline points="${q(m)} ${q(n)}" stroke="#e5383b" stroke-opacity=".8" stroke-width="${w.t + 4 / k}" fill="none" pointer-events="none"/>`;
+  }
   if (place && cur) s += itemSVG(place, true);
   if ((tool === 'porte' || tool === 'fenetre') && draft && draft.ghost) s += openingSVG(draft.ghost, true) + openSel(draft.ghost);
   if (cur && ['mur', 'piece', 'decoupe', 'cote'].includes(tool)) {
@@ -225,12 +231,12 @@ function overlay() {
 }
 // distances de l'ouverture aux coins intérieurs du mur
 function wallEnds(w) {
-  const l = G.len(w), d = G.dirOf(w.a, w.b), trim = P0 => Math.max(0, ...doc.walls.filter(o => o !== w && Math.abs(G.cross(d, G.dirOf(o.a, o.b))) > .3 && G.project(P0, o.a, o.b).d < 1).map(o => o.t / 2));
-  return { s: trim(w.a), e: l - trim(w.b), l, d };
+  const l = G.len(w), d = G.dirOf(w.a, w.b), trim = (P0, v) => Math.max(0, ...doc.walls.filter(o => o !== w && Math.abs(G.cross(d, G.dirOf(o.a, o.b))) > .3 && G.project(P0, o.a, o.b).d < 1).map(o => G.half(o, Math.sign(G.cross(G.dirOf(o.a, o.b), v)))));
+  return { s: trim(w.a, d), e: l - trim(w.b, { x: -d.x, y: -d.y }), l, d };
 }
 function openSel(o) {
   const { w, d, x, y, t, xf } = openingXf(o), e = wallEnds(w), n = { x: -d.y, y: d.x }, off = -(t / 2 + 16);
-  const at = s => ({ x: w.a.x + d.x * s + n.x * off, y: w.a.y + d.y * s + n.y * off }); let s = `<rect transform="${xf}" x="${-o.w / 2}" y="${-t / 2}" width="${o.w}" height="${t}" fill="${SEL}" fill-opacity=".2" stroke="${SEL}" stroke-width="${2 / view.k}" pointer-events="none"/>`;
+  const W = body(w), at = s => ({ x: W.a.x + d.x * s + n.x * off, y: W.a.y + d.y * s + n.y * off }); let s = `<rect transform="${xf}" x="${-o.w / 2}" y="${-t / 2}" width="${o.w}" height="${t}" fill="${SEL}" fill-opacity=".2" stroke="${SEL}" stroke-width="${2 / view.k}" pointer-events="none"/>`;
   for (const [m, q] of [[e.s, o.pos - o.w / 2], [o.pos + o.w / 2, e.e]]) if (q - m > 8) s += `<g pointer-events="none">${dimLine(at(m), at(q), 0)}</g>`;
   return s;
 }
@@ -275,7 +281,7 @@ function snap(p, from, corners) {
 function nearHalf(p0, dir, q) {
   const p = dir === 'v' ? { x: p0.x, y: p0.y + 4 * (Math.sign(q.y - p0.y) || 1) } : { x: p0.x + 4 * (Math.sign(q.x - p0.x) || 1), y: p0.y };
   const w = doc.walls.find(w => G.project(p, w.a, w.b).d < 1 && (dir === 'v' ? Math.abs(w.a.x - w.b.x) < 1 : Math.abs(w.a.y - w.b.y) < 1));
-  return (w ? w.t : wallT) / 2;
+  return w ? G.half(w, Math.sign(G.cross(G.dirOf(w.a, w.b), { x: q.x - p0.x, y: q.y - p0.y })) || 1) : wallT / 2;
 }
 
 /* ---------- Modifications ---------- */
@@ -284,6 +290,56 @@ function addRoom(a, b) {
   if (Math.abs(a.x - b.x) < 20 || Math.abs(a.y - b.y) < 20) return false;
   const c = [{ x: a.x, y: a.y }, { x: b.x, y: a.y }, { x: b.x, y: b.y }, { x: a.x, y: b.y }];
   c.forEach((p, i) => addWall(p, c[(i + 1) % 4])); return true;
+}
+// Rattache les ouvertures aux morceaux restants d'un mur découpé
+function reassign(moved) {
+  let lost = 0;
+  doc.openings = doc.openings.filter(o => {
+    const L = moved.get(o.wall); if (!L) return true;
+    const h = L.find(k => o.pos - o.w / 2 >= k.from - 1 && o.pos + o.w / 2 <= k.to + 1); if (!h) { lost++; return false; }
+    o.wall = h.q.id; o.pos = G.r1(o.pos - h.from); return true;
+  });
+  if (lost) toast(lost > 1 ? lost + ' ouvertures retirées avec les murs' : 'Une ouverture retirée avec le mur');
+}
+/* Gomme : un pan entre deux croisements, ou une portion choisie en glissant */
+function junctions(w) {
+  const l = G.len(w), d = G.dirOf(w.a, w.b), J = [{ s: 0, h: 0 }, { s: l, h: 0 }];
+  for (const o of doc.walls) {
+    if (o === w || Math.abs(G.cross(d, G.dirOf(o.a, o.b))) < .05) continue;
+    const X = G.lineX(w.a, d, o.a, G.dirOf(o.a, o.b)); if (!X) continue;
+    const p = G.project(X, w.a, w.b); if (p.d < 1 && G.project(X, o.a, o.b).d < 1) J.push({ s: p.c, h: o.t / 2 });
+  }
+  return J.sort((m, n) => m.s - n.s);
+}
+function panAt(w, s) {
+  const J = junctions(w); let m = 0, n = G.len(w);
+  for (const j of J) { if (j.s <= s) m = Math.max(m, j.s); else n = Math.min(n, j.s); }
+  return { w, m, n };
+}
+function eraseStop(w, s) {
+  const l = G.len(w), tol = 9 / view.k, e = wallEnds(w);
+  if (shift) return Math.max(0, Math.min(l, s));
+  const st = junctions(w).flatMap(j => [j.s - j.h, j.s + j.h, j.s]).concat(doc.openings.filter(o => o.wall === w.id).flatMap(o => [o.pos - o.w / 2, o.pos + o.w / 2])).filter(v => v >= 0 && v <= l).sort((a, b) => Math.abs(a - s) - Math.abs(b - s))[0];
+  if (Math.abs(st - s) < tol) return st;
+  return Math.max(0, Math.min(l, e.s + Math.round((s - e.s) / 5) * 5));
+}
+function erase({ w, m, n }) {
+  if (n - m < 1) return;
+  const l = G.len(w), at = s => ({ x: G.r1(w.a.x + (w.b.x - w.a.x) * s / l), y: G.r1(w.a.y + (w.b.y - w.a.y) * s / l) });
+  const keep = [[0, m], [n, l]].filter(([p, q]) => q - p >= 1).map(([p, q]) => ({ q: { ...w, id: nid(), a: at(p), b: at(q) }, from: p, to: q }));
+  doc.walls = doc.walls.flatMap(x => (x === w ? keep.map(k => k.q) : [x])); reassign(new Map([[w.id, keep]])); commit();
+}
+/* Alignement d'un mur sur une face du mur d'épaisseur différente placé dans son prolongement */
+function alignRef(w) {
+  const same = [w]; let ref = null;
+  const touch = (m, o) => Math.abs(G.cross(G.dirOf(m.a, m.b), G.dirOf(o.a, o.b))) < .01 && [o.a, o.b].some(p => G.dist(p, m.a) < 1 || G.dist(p, m.b) < 1);
+  for (let i = 0; i < same.length; i++) for (const o of doc.walls) if (!same.includes(o) && touch(same[i], o)) { if (Math.abs(o.t - w.t) < .1) same.push(o); else if (!ref || o.t > ref.t) ref = o; }
+  return { ref, same };
+}
+const sameDir = (m, o) => (G.dot(G.dirOf(m.a, m.b), G.dirOf(o.a, o.b)) > 0 ? 1 : -1);
+function setAlign(w, side) { for (const o of alignRef(w).same) { o.al = side * sameDir(w, o); if (!side) o.off = 0; } }
+function realign() {
+  for (const w of doc.walls) if (w.al) { const { ref } = alignRef(w); if (ref) w.off = G.r1(w.al * (G.half(ref, w.al * sameDir(w, ref)) - w.t / 2)); }
 }
 // Retire un rectangle du plan : efface les murs extérieurs qu'il recouvre et referme les pièces entamées
 function cutRect(a, b) {
@@ -314,7 +370,7 @@ function cutRect(a, b) {
     if (!cut) { walls.push(w); continue; }
     th = Math.max(th, w.t);
     const pt = t => { const q = at(w, t); return { x: G.r1(q.x), y: G.r1(q.y) }; };
-    moved.set(w.id, keep.map(([m, n]) => { const q = { id: nid(), a: pt(m), b: pt(n), t: w.t }; walls.push(q); return { q, from: m * G.len(w), to: n * G.len(w) }; }));
+    moved.set(w.id, keep.map(([m, n]) => { const q = { ...w, id: nid(), a: pt(m), b: pt(n) }; walls.push(q); return { q, from: m * G.len(w), to: n * G.len(w) }; }));
   }
   if (!moved.size) return 'Le rectangle doit recouvrir un angle ou un bord de la pièce';
   const add = [], C = [[X[0], Y[0]], [X[1], Y[0]], [X[1], Y[1]], [X[0], Y[1]]].map(([x, y]) => ({ x, y }));
@@ -328,12 +384,7 @@ function cutRect(a, b) {
       if (ok && run && run[1] >= c[j] - 1) run[1] = c[j + 1]; else if (ok) add.push(run = [c[j], c[j + 1], p, d]); else run = null;
     }
   });
-  let lost = 0;
-  doc.openings = doc.openings.filter(o => {
-    const L = moved.get(o.wall); if (!L) return true;
-    const h = L.find(k => o.pos - o.w / 2 >= k.from - 1 && o.pos + o.w / 2 <= k.to + 1); if (!h) { lost++; return false; }
-    o.wall = h.q.id; o.pos = G.r1(o.pos - h.from); return true;
-  });
+  reassign(moved);
   doc.walls = walls; const t0 = wallT; wallT = th;
   for (const [m, n, p, d] of add) addWall(...[m, n].map(v => ({ x: G.r1(p.x + d.x * v), y: G.r1(p.y + d.y * v) })));
   wallT = t0; cache = null;
@@ -342,7 +393,6 @@ function cutRect(a, b) {
     const was = old.find(q => G.inside(n, q.poly)), now = was && geo().rooms.filter(q => G.inside(q.label, was.axis) && !nameOf(q)).sort((x, y) => y.area - x.area)[0];
     if (now) { n.x = now.label.x; n.y = now.label.y; }
   }
-  if (lost) toast(lost > 1 ? lost + ' ouvertures retirées avec les murs' : 'Une ouverture retirée avec le mur');
   return '';
 }
 function clampOpen(o) { const w = wallOf(o); if (!w) return; const l = G.len(w); o.w = Math.min(o.w, Math.max(10, l)); o.pos = G.r1(Math.max(o.w / 2, Math.min(l - o.w / 2, o.pos))); }
@@ -401,12 +451,12 @@ function duplicate() {
   const c = { ...o, id: nid(), x: o.x + 30, y: o.y + 30 }; doc[sel.k].push(c); sel = { k: sel.k, id: c.id }; commit();
 }
 function rotate90() { if (place) { place.rot = (place.rot + 90) % 360; place.man = true; render(); return; } const o = selObj(); if (o && sel.k === 'items') { o.rot = (o.rot + 90) % 360; commit(); } }
-function nearestWall(p, max) { let b = null, bd = max; for (const w of doc.walls) { const r = G.project(p, w.a, w.b); if (r.d - w.t / 2 < bd) { bd = r.d - w.t / 2; b = { w, r }; } } return b; }
+function nearestWall(p, max) { let b = null, bd = max; for (const w of doc.walls) { const W = body(w), r = G.project(p, W.a, W.b); if (r.d - w.t / 2 < bd) { bd = r.d - w.t / 2; b = { w, r }; } } return b; }
 function ghostOpening(p) {
   const n = nearestWall(p, 40 / view.k), kind = tool === 'porte' ? doorKind : winKind;
   if (!n) { draft = null; return; }
   const o = { id: 'ghost', kind, wall: n.w.id, pos: 0, w: OPEN[kind].w, fh: false, fs: false };
-  slide(o, n.r.s); const d = G.dirOf(n.w.a, n.w.b); o.fs = kind !== 'fenetre' && G.cross(d, { x: p.x - n.w.a.x, y: p.y - n.w.a.y }) < 0;
+  slide(o, n.r.s); const d = G.dirOf(n.w.a, n.w.b); o.fs = kind !== 'fenetre' && G.cross(d, { x: p.x - body(n.w).a.x, y: p.y - body(n.w).a.y }) < 0;
   draft = { ghost: o };
 }
 function slide(o, s) { // positions calées tous les 5 cm depuis le coin intérieur, ou au milieu
@@ -420,8 +470,8 @@ function snapItem(i, p) { // dos contre le mur le plus proche
   if (shift || ['arbre', 'voiture', 'table', 'tableronde', 'tablebasse', 'chaise'].includes(i.type)) return;
   let b = null, bd = 22;
   for (const w of doc.walls) {
-    const r = G.project(p, w.a, w.b); if (r.s < 0 || r.s > G.len(w)) continue;
-    const d = G.dirOf(w.a, w.b), side = G.cross(d, { x: p.x - w.a.x, y: p.y - w.a.y }) >= 0 ? 1 : -1, n = { x: -d.y * side, y: d.x * side };
+    const W = body(w), r = G.project(p, W.a, W.b); if (r.s < 0 || r.s > G.len(w)) continue;
+    const d = G.dirOf(w.a, w.b), side = G.cross(d, { x: p.x - W.a.x, y: p.y - W.a.y }) >= 0 ? 1 : -1, n = { x: -d.y * side, y: d.x * side };
     const back = (Math.atan2(n.y, n.x) * 180 / Math.PI - 90 + 360) % 360;
     const rot = i.man || !place ? i.rot : back, rel = Math.abs(Math.sin((rot - back) * Math.PI / 180)), dep = rel > .9 ? i.w : i.h;
     if (rel > .1 && rel < .9) continue;
@@ -432,7 +482,7 @@ function snapItem(i, p) { // dos contre le mur le plus proche
   const e = wallEnds(b.w), wid = b.dep === i.h ? i.w : i.h; let s = e.s + Math.round((b.r.s - e.s) / 5) * 5;
   if (s - wid / 2 - e.s < 15) s = e.s + wid / 2; else if (e.e - s - wid / 2 < 15) s = e.e - wid / 2;
   const o = b.w.t / 2 + b.dep / 2;
-  i.rot = Math.round(b.rot * 10) / 10; i.x = G.r1(b.w.a.x + b.d.x * s + b.n.x * o); i.y = G.r1(b.w.a.y + b.d.y * s + b.n.y * o);
+  i.rot = Math.round(b.rot * 10) / 10; i.x = G.r1(body(b.w).a.x + b.d.x * s + b.n.x * o); i.y = G.r1(body(b.w).a.y + b.d.y * s + b.n.y * o);
 }
 
 /* ---------- Outils et souris ---------- */
@@ -442,6 +492,7 @@ const HINTS = {
   piece: 'Cliquer deux coins opposés, ou taper les dimensions intérieures (ex. 4x3,5) puis Entrée.',
   porte: 'Cliquer sur un mur. Le côté de la souris donne le sens d’ouverture.', fenetre: 'Cliquer sur un mur.',
   decoupe: 'Cliquer l’angle à retirer, puis un point dans la pièce, ou taper les dimensions (ex. 1,5x1) puis Entrée.',
+  gomme: 'Cliquer un pan de mur pour le retirer, ou glisser le long du mur pour n’en retirer qu’une partie. Échap pour finir.',
   cote: 'Cliquer les deux points à mesurer.', texte: 'Cliquer à l’endroit du texte.', meuble: 'Cliquer pour poser. R : tourner. Échap : annuler.'
 };
 function cancelDraw() { draft = null; typed = ''; place = null; }
@@ -458,6 +509,7 @@ function hud() {
     else if (tool === 'decoupe') t = `<b>${met(Math.abs(cur.x - draft.a.x))} × ${met(Math.abs(cur.y - draft.a.y))}</b><span>m à retirer</span>`;
     else t = `<b>${met(G.dist(cur, draft.a))}</b><span>m</span>`;
   }
+  if (tool === 'gomme' && draft && draft.era && cur) t = `<b>${met(draft.era.n - draft.era.m)}</b><span>m à retirer</span>`;
   h.hidden = !t; if (!t) return; h.innerHTML = t;
   h.style.left = (cur.x - view.x) * view.k + 18 + 'px'; h.style.top = (cur.y - view.y) * view.k + 18 + 'px';
 }
@@ -503,6 +555,7 @@ svg.addEventListener('pointerdown', e => {
     if (!draft || !draft.a) { draft = { a: { x: cur.x, y: cur.y } }; drag = { mode: 'draw', sx: e.clientX, sy: e.clientY }; render(); } else finishSegment(cur);
     return;
   }
+  if (tool === 'gomme') { if (draft && draft.era) { const w = draft.era.w; drag = { mode: 'era', w, sx: e.clientX, sy: e.clientY, s0: eraseStop(w, G.project(p, w.a, w.b).s) }; } else toast('Cliquer directement sur un mur'); return; }
   if (tool === 'porte' || tool === 'fenetre') {
     ghostOpening(p); if (!draft) { toast('Cliquer directement sur un mur'); return; }
     const o = { ...draft.ghost, id: nid() }; doc.openings.push(o); setTool('select'); sel = { k: 'openings', id: o.id }; commit(); return;
@@ -522,6 +575,11 @@ svg.addEventListener('pointermove', e => {
   $('#coord').textContent = met(p.x) + ' ; ' + met(p.y) + ' m';
   if (drag && drag.mode === 'pan') { view.x = drag.v.x - (e.clientX - drag.sx) / view.k; view.y = drag.v.y - (e.clientY - drag.sy) / view.k; render(); return; }
   if (drag && (drag.mode === 'move' || drag.mode === 'handle')) { if (!drag.on && G.dist(p, drag.p0) * view.k < 4) return; drag.on = true; doDrag(p); cache = null; render(); return; }
+  if (tool === 'gomme') {
+    cur = p;
+    if (drag && drag.mode === 'era') { if (drag.on || Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 8) { drag.on = true; const s = eraseStop(drag.w, G.project(p, drag.w.a, drag.w.b).s); draft = { era: { w: drag.w, m: Math.min(s, drag.s0), n: Math.max(s, drag.s0) } }; } } else { const n = nearestWall(p, 10 / view.k); draft = n ? { era: panAt(n.w, n.r.c) } : null; }
+    svg.style.cursor = draft ? 'pointer' : 'crosshair'; render(); return;
+  }
   if (place) { cur = p; snapItem(place, p); render(); return; }
   if (['mur', 'piece', 'decoupe', 'cote'].includes(tool)) { cur = snap(p, draft && draft.a, tool === 'cote'); render(); return; }
   if (tool === 'porte' || tool === 'fenetre') { cur = p; ghostOpening(p); render(); }
@@ -550,6 +608,7 @@ function doDrag(p) {
 }
 svg.addEventListener('pointerup', e => {
   const d = drag; drag = null; if (!d) return;
+  if (d.mode === 'era') { const x = draft && draft.era; draft = null; if (x) erase(x); return; }
   if (d.mode === 'draw') { if (draft && draft.a && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 14) finishSegment(snap(toWorld(e), draft.a, tool === 'cote')); return; }
   if (d.on) { doc.walls = doc.walls.filter(w => G.len(w) >= 1); doc.openings = doc.openings.filter(wallOf); commit(); }
 });
@@ -581,7 +640,7 @@ window.addEventListener('keydown', e => {
   const o = selObj(), ar = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
   if (ar && o && (sel.k === 'items' || sel.k === 'texts')) { e.preventDefault(); const s = e.shiftKey ? 10 : 1; o.x += ar[0] * s; o.y += ar[1] * s; commit(); return; }
   if (key === 'r') rotate90();
-  const t = { v: 'select', m: 'mur', p: 'piece', d: 'decoupe', o: 'porte', f: 'fenetre', c: 'cote', t: 'texte' }[key]; if (t) setTool(t);
+  const t = { v: 'select', m: 'mur', p: 'piece', d: 'decoupe', g: 'gomme', o: 'porte', f: 'fenetre', c: 'cote', t: 'texte' }[key]; if (t) setTool(t);
   if (key === '0') fit();
 });
 
@@ -596,18 +655,25 @@ function library() {
     return `<button data-add="${k}" aria-pressed="${!!place && place.type === k}"><svg viewBox="${-f.w / 2 - p} ${-f.h / 2 - p} ${f.w + 2 * p} ${f.h + 2 * p}"><g fill="none" stroke="currentColor" stroke-width="${Math.max(f.w, f.h) / 38}">${f.draw(f.w, f.h)}</g></svg>${f.name}</button>`;
   }).join('')}</div>`).join('');
 }
+function alignUI(w) {
+  const has = alignRef(w).ref; if (!has && !w.off) return '<p class="n">Alignement possible quand un mur d’une autre épaisseur est dans le prolongement.</p>';
+  const d = G.dirOf(w.a, w.b), hor = Math.abs(d.x) > .7, first = (hor ? d.x : -d.y) > 0 ? -1 : 1; // côté haut ou gauche
+  const o = [[0, 'Centré']]; if (has) { o.unshift([first, hor ? 'Haut' : 'Gauche']); o.push([-first, hor ? 'Bas' : 'Droite']); }
+  return `<p class="l">Aligner avec le mur voisin</p><div class="s3">${seg('al', o, w.al || 0)}</div>`;
+}
 function panel() {
   const o = selObj(), r = selRoom(), el = $('#panel'), top = el.scrollTop; let h = '';
   const thick = v => `<p class="l">Épaisseur</p>` + seg('t', [[20, '20 cm'], [30, '30 cm'], [10, '10 cm'], [7, '7 cm']], v);
   if (tool === 'mur' || tool === 'piece') h = `<h2>${tool === 'mur' ? 'Mur' : 'Pièce'}</h2>${thick(wallT)}${fld('Autre épaisseur', 'wallT', cmv(wallT))}<p class="n">20 cm et plus pour l’extérieur, 7 ou 10 cm pour une cloison.</p>`;
   else if (tool === 'porte' || tool === 'fenetre') { const D = tool === 'porte'; h = `<h2>${D ? 'Porte' : 'Fenêtre'}</h2>` + seg('kind', Object.entries(OPEN).filter(([k]) => (k === 'fenetre' || k === 'baie') !== D).map(([k, v]) => [k, v.name]), D ? doorKind : winKind); }
+  else if (tool === 'gomme') h = '<h2>Gomme</h2><p class="n"><b>Clic</b> : retire le pan de mur en rouge, entre deux croisements.</p><p class="n"><b>Glisser</b> le long du mur : retire seulement la longueur choisie.</p><p class="n">Les portes et fenêtres de la partie retirée disparaissent aussi.</p>';
   else if (tool === 'decoupe') h = '<h2>Découpe</h2><p class="n">1. Clique l’angle de la pièce à retirer.<br>2. Clique un point à l’intérieur : la zone rouge est enlevée et les murs se referment.</p><p class="n">Pour une taille exacte, tape par exemple 1,5x1 (largeur x profondeur, en mètres) puis Entrée.</p>';
   else if (r) {
     const n = nameOf(r) || { name: '', tint: TINTS[0] }, q = roomIsRect(r) && rectSides(r);
     h = `<h2>Pièce</h2><p class="big">${m2(r.area)}</p><label class="f"><span>Nom</span><span class="i"><input data-f="name" value="${esc(n.name)}" placeholder="Sans nom"></span></label><div class="chips">${ROOM_NAMES.map(x => `<button data-name="${x}">${x}</button>`).join('')}</div>` +
       (q ? fld('Largeur intérieure', 'rw', cmv(G.dist(q.W.p, q.W.q))) + fld('Profondeur intérieure', 'rh', cmv(G.dist(q.H.p, q.H.q))) : '') +
       btn('cut', 'Retirer un angle') + `<p class="l">Couleur du sol</p><div class="tints">${TINTS.map((c, i) => `<button data-tint="${c}" style="background:${c}" aria-label="Couleur ${i + 1}" aria-pressed="${c === n.tint}"></button>`).join('')}</div>`;
-  } else if (o && sel.k === 'walls') h = `<h2>Mur</h2>${fld('Longueur (à l’axe)', 'len', cmv(G.len(o)))}${thick(o.t)}${fld('Autre épaisseur', 'wt', cmv(o.t))}${btn('del', 'Supprimer', 'red')}`;
+  } else if (o && sel.k === 'walls') h = `<h2>Mur</h2>${fld('Longueur (à l’axe)', 'len', cmv(G.len(o)))}${thick(o.t)}${fld('Autre épaisseur', 'wt', cmv(o.t))}${alignUI(o)}<div class="row">${btn('gomme', 'Retirer un pan')}</div>${btn('del', 'Supprimer tout le mur', 'red')}`;
   else if (o && sel.k === 'openings') {
     const e = wallEnds(wallOf(o)), D = !['fenetre', 'baie'].includes(o.kind);
     h = `<h2>${OPEN[o.kind].name}</h2>` + seg('okind', Object.entries(OPEN).filter(([k]) => ['fenetre', 'baie'].includes(k) !== D).map(([k, v]) => [k, v.name]), o.kind) + fld('Largeur', 'ow', cmv(o.w)) + fld('Distance au coin', 'opos', cmv(o.pos - o.w / 2 - e.s)) + `<div class="row">${btn('center', 'Centrer')}${o.kind === 'fenetre' || o.kind === 'passage' ? '' : btn('fh', 'Inverser côté') + btn('fs', 'Inverser sens')}</div>${btn('del', 'Supprimer', 'red')}`;
@@ -644,9 +710,10 @@ $('#panel').addEventListener('click', e => {
   if (d.add) { const f = FU.all[d.add]; setTool('meuble'); place = { type: d.add, x: 1e5, y: 1e5, w: f.w, h: f.h, rot: 0, label: '' }; cur = null; panel(); }
   if (d.name && r) setName(r, { name: d.name }); if (d.tint && r) setName(r, { tint: d.tint });
   if (d.set === 't') { if (o && sel.k === 'walls') { o.t = +d.v; commit(); } else { wallT = +d.v; panel(); } }
+  if (d.set === 'al' && o) { setAlign(o, +d.v); commit(); }
   if (d.set === 'kind') { if (tool === 'porte') doorKind = d.v; else winKind = d.v; panel(); }
   if (d.set === 'okind') { o.kind = d.v; commit(); }
-  if (d.a === 'cut') setTool('decoupe');
+  if (d.a === 'cut') setTool('decoupe'); if (d.a === 'gomme') setTool('gomme');
   if (d.a === 'del') del(); if (d.a === 'dup') duplicate(); if (d.a === 'rot') rotate90();
   if (d.a === 'fh') { o.fh = !o.fh; commit(); } if (d.a === 'fs') { o.fs = !o.fs; commit(); }
   if (d.a === 'center') { const w = wallEnds(wallOf(o)); o.pos = G.r1((w.s + w.e) / 2); clampOpen(o); commit(); }
