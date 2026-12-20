@@ -508,7 +508,7 @@ let sheetOpen = false;
 function setTool(t) {
   cancelDraw(); tool = t; if (t !== 'select') sel = null;
   document.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === t));
-  $('#hint').textContent = HINTS[t]; svg.style.cursor = t === 'select' ? 'default' : 'crosshair'; render(); panel();
+  $('#hint').textContent = touchUI ? HINTS[t].replace(/Cliquer/g, 'Toucher').replace(/cliquer/g, 'toucher').replace('Molette : zoom.', 'Deux doigts : zoom.').replace(' Échap pour finir.', '').replace('Échap : annuler.', '').replace(' R : tourner.', '') : HINTS[t]; svg.style.cursor = t === 'select' ? 'default' : 'crosshair'; render(); panel();
 }
 function hud() {
   const h = $('#hud'); let t = '';
@@ -574,8 +574,9 @@ function pick(p) {
   for (const i of [...doc.items].reverse()) if (inIt(i, 0)) return { k: 'items', id: i.id };
   return null;
 }
-svg.addEventListener('pointerdown', e => {
-  markTouch(e); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+document.addEventListener('pointerdown', markTouch, true);
+if (matchMedia('(pointer: coarse)').matches || (window.native && native.platform === 'android')) { touchUI = true; document.body.classList.add('touch'); }
+svg.addEventListener('pointerdown', e => { fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (fingers.size >= 2) { if (fingers.size === 2) startPinch(); return; }
   ignore = false;
   if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();

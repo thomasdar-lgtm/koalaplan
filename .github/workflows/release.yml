@@ -62,3 +62,8 @@ jobs:
           Start-Process -Wait dist\Koalaplan-Setup-0.9.0.exe /S
       - name: Verifier la mise a jour automatique
         run: node tests/maj.cjs "$env:LOCALAPPDATA\$env:EXE" ${{ needs.build.outputs.version }}
+  android:
+    needs: build
+    uses: ./.github/workflows/android.yml
+    with:
+      publish: ${{ needs.build.outputs.new == 'true' && needs.build.outputs.version || '' }}
