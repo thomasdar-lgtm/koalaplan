@@ -35,7 +35,7 @@ const T=fs.mkdtempSync(path.join(os.tmpdir(),'kp-')),SHOT=process.env.SHOTS||T;f
  ok('mur glissé, pièces fermées',(await areas()).length==2,JSON.stringify(await areas()));
  await p.keyboard.press('Control+z');await p.waitForTimeout(50);ok('annuler',(await areas()).includes(15));await p.keyboard.press('Control+y');await p.waitForTimeout(50);ok('rétablir',!(await areas()).includes(15));
  // mur chaine tapée
- await p.keyboard.press('Escape');await p.keyboard.press('m');await cl(-500,-300);await mv(-500,0);await type('350');
+ await p.keyboard.press('Escape');await ev('zoom(.6)');await p.waitForTimeout(60);await p.keyboard.press('m');await cl(-500,-300);await mv(-500,0);await type('350');
  ok('mur 350',await ev('G.len(doc.walls.at(-1))')==350);await p.keyboard.press('Escape');await p.keyboard.press('Escape');
  await p.click('#panel [data-a=del]').catch(()=>{});
  // meuble contre mur
