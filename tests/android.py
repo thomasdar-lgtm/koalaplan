@@ -20,6 +20,9 @@ def tap(txt):
     return p
 print(sh('install', '-r', apk).strip())
 sh('logcat', '-c'); sh('shell', 'am', 'start', '-n', 'com.koala.koalaplan/.MainActivity'); time.sleep(12)
+print(sh('shell', 'dumpsys', 'activity', 'activities').split('mResumedActivity')[-1][:200])
+nn = nodes(); print('noeuds UI :', len(nn), [ (n.get('class'), n.get('text')[:30], n.get('content-desc')[:30]) for n in nn][:40])
+open(f'{out}/ui.xml', 'w').write(sh('shell', 'cat', '/sdcard/u.xml'))
 shot('1-accueil'); ok('écran d’accueil affiché', find('Commencer un plan') is not None)
 tap('Voir un exemple'); shot('2-exemple'); ok('plan d’exemple dessiné', find('Séjour') is not None)
 tap('Vue 3D'); time.sleep(8); shot('3-vue3d'); ok('vue 3D ouverte', find('Visiter') is not None)
@@ -32,4 +35,5 @@ sh('shell', 'am', 'force-stop', 'com.koala.koalaplan'); sh('shell', 'am', 'start
 ok('plan retrouvé après redémarrage', find('Séjour') is not None); shot('7-relance')
 log = sh('logcat', '-d'); errs = [l for l in log.splitlines() if 'Uncaught' in l or ('chromium' in l and 'ERROR:' in l and 'koalaplan' in l.lower()) or 'FATAL EXCEPTION' in l]
 ok('aucune erreur dans le journal', not errs, '\n'.join(errs[:10]))
+open(f'{out}/logcat.txt', 'w').write('\n'.join(l for l in log.splitlines() if 'koalaplan' in l.lower() or 'chromium' in l.lower() or 'console' in l.lower())[-60000:])
 sys.exit(1 if bad else 0)
