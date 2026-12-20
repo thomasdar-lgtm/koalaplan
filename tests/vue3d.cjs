@@ -31,6 +31,18 @@ const T=fs.mkdtempSync(path.join(os.tmpdir(),'kp-')),SHOT=process.env.SHOTS||T;f
  await p.keyboard.press('Escape');await p.waitForTimeout(200);ok('Échap revient à l’ensemble',await ev('View3D.debug.mode')==='over');
  await p.fill('#v3h','2,80');await p.keyboard.press('Enter');await p.waitForTimeout(500);ok('hauteur sous plafond enregistrée',await ev('doc.H')===280);
  await a.evaluate(({dialog,shell},T)=>{dialog.showSaveDialog=async(w,o)=>({canceled:false,filePath:T+'/vue.png'});shell.showItemInFolder=()=>{}},T);await p.click('#v3-img');await p.waitForTimeout(800);ok('image PNG exportée',fs.existsSync(path.join(T,'vue.png'))&&fs.statSync(path.join(T,'vue.png')).size>20000);
+ // filtres d'affichage
+ const vis=()=>ev("JSON.stringify([View3D.debug.furn.filter(o=>o.visible).length,View3D.debug.doors.filter(o=>o.visible).length])"),n0=JSON.parse(await vis());
+ await p.click('#v3-f');await p.uncheck('#v3f [data-f="cat:Salon"]');let v=JSON.parse(await vis());ok('masquer une catégorie',v[0]<n0[0]&&v[0]>0,n0+' -> '+v);
+ ok('case Meubles à moitié cochée',await ev("document.querySelector('#v3f [data-f=all]').indeterminate"));await p.click('#v3f [data-f=all]');ok('clic : tout réaffiché',JSON.parse(await vis())[0]===n0[0]);await p.uncheck('#v3f [data-f=all]');v=JSON.parse(await vis());ok('masquer tous les meubles',v[0]===0);ok('case Meubles cohérente',!(await p.isChecked('#v3f [data-f="cat:Cuisine"]')));
+ await p.uncheck('#v3f [data-f=labels]');ok('masquer les noms',await p.isHidden('#v3l .lb >> nth=0'));
+ await p.uncheck('#v3f [data-f=doors]');ok('masquer portes et fenêtres',JSON.parse(await vis())[1]===0&&n0[1]>0);
+ await p.uncheck('#v3f [data-f=shadow]');ok('sans ombres',await ev('View3D.debug.sun.castShadow')===false);
+ await p.uncheck('#v3f [data-f=ceil]');await p.keyboard.press('Escape');ok('Échap ferme le menu',await p.isHidden('#v3f'));
+ await p.click('#v3-walk');await p.waitForTimeout(200);ok('pas de plafond en visite',await ev('(()=>{let c=0;View3D.debug.world.traverse(o=>{if(o.visible===false)c++});return c})()')>0);await p.screenshot({path:path.join(SHOT,'3d-filtres.png')});
+ await p.keyboard.press('Escape');await p.keyboard.press('Escape');await p.waitForTimeout(100);await p.click('#v3d');await p.waitForSelector('#v3x',{state:'hidden'});await p.waitForTimeout(300);
+ ok('choix gardés à la réouverture',JSON.parse(await vis())[0]===0&&await p.isHidden('#v3l .lb >> nth=0'));
+ await p.click('#v3-f');await p.check('#v3f [data-f=all]');for(const f of ['labels','doors','shadow','ceil'])await p.check(`#v3f [data-f=${f}]`);ok('tout réafficher',JSON.stringify(JSON.parse(await vis()))===JSON.stringify(n0));await p.keyboard.press('Escape');
  await p.keyboard.press('Escape');await p.waitForTimeout(150);ok('fermeture et retour au plan',await ev('View3D.opened')===false&&await p.isHidden('#v3'));
  await p.keyboard.press('m');ok('raccourcis du plan actifs',await ev('tool')==='mur');await p.keyboard.press('Escape');await p.keyboard.press('Escape');
  // tous les meubles en 3D, rangés en grille

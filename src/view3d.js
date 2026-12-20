@@ -3,7 +3,21 @@
 const View3D = (() => {
   const CUT = 130, EYE = 162, q = s => document.querySelector(s);
   let T, mod, ren, scene, cam, orb, hemi, sun, world = null, opened = false, mode = 'over', full = false, H = 250, yaw = 0, pitch = 0, look = null, dirty = true, last = 0, raf = 0, C = null, R = 1, solids = [], blocks = [], labels = [], spots = [], outline = [], ceil = null, shell = null, floors = {}, hull = [];
-  const keys = new Set(), tmp = [];
+  const keys = new Set(), tmp = []; let furn = [], doors = [];
+  // affichage choisi par l'utilisateur, gardé d'une ouverture à l'autre
+  const show = { cats: {}, labels: true, doors: true, ceil: true, shadow: true };
+  try { const s = JSON.parse(localStorage.getItem('kp3d') || '{}'); for (const k of ['labels', 'doors', 'ceil', 'shadow']) if (typeof s[k] === 'boolean') show[k] = s[k]; if (s.cats) for (const k in s.cats) show.cats[k] = !!s.cats[k]; } catch (e) { /* préférences illisibles : valeurs par défaut */ }
+  const catOn = c => show.cats[c] !== false;
+  function apply() {
+    if (!world) return; for (const o of furn) o.visible = catOn(o.userData.cat); for (const e of doors) e.visible = show.doors;
+    q('#v3l').classList.toggle('off', !show.labels); ceil.visible = mode === 'walk' && show.ceil; sun.castShadow = show.shadow; ren.shadowMap.needsUpdate = true; dirty = true;
+    try { localStorage.setItem('kp3d', JSON.stringify(show)); } catch (e) { /* sans stockage, le choix vaut pour cette fois */ }
+  }
+  function filters() {
+    const L = q('#v3f'), box = (id, t, on, cls = '') => `<label class="${cls}"><input type="checkbox" data-f="${id}" ${on ? 'checked' : ''}>${t}</label>`;
+    L.innerHTML = box('all', '<b>Meubles</b>', FU.cats.every(catOn)) + FU.cats.map(c => box('cat:' + c, c, catOn(c), 'in')).join('') + box('labels', 'Noms et surfaces des pièces', show.labels) + box('doors', 'Portes et fenêtres', show.doors) + box('ceil', 'Plafond pendant la visite', show.ceil) + box('shadow', 'Ombres', show.shadow);
+    const all = L.querySelector('[data-f=all]'), n = FU.cats.filter(catOn).length; all.indeterminate = n > 0 && n < FU.cats.length; all.checked = n === FU.cats.length;
+  }
   const loadScript = src => new Promise((ok, ko) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => ko(new Error(src)); document.head.append(s); });
   const pt = (x, y, h = 0) => new T.Vector3((x - C.x) / 100, h / 100, (y - C.y) / 100);
 
@@ -48,12 +62,12 @@ const View3D = (() => {
   function build() {
     if (world) { scene.remove(world); dispose(world); } const g = geo(), { mat, add, F } = mod; H = doc.H || 250;
     const b = bounds(false); C = { x: b.x + b.w / 2, y: b.y + b.h / 2 }; R = Math.max(2, Math.hypot(b.w, b.h) / 200);
-    world = new T.Group(); world.scale.setScalar(.01); world.position.set(-C.x / 100, 0, -C.y / 100); scene.add(world); shell = null; outline = g.outlines; solids = []; blocks = [];
+    furn = []; world = new T.Group(); world.scale.setScalar(.01); world.position.set(-C.x / 100, 0, -C.y / 100); scene.add(world); shell = null; outline = g.outlines; solids = []; blocks = [];
     for (const r of g.rooms) { const n = nameOf(r), k = floorOf(r), m = mod.M(n && n.tint !== '#ffffff' ? n.tint : '#ffffff', { map: floors[k], roughness: k === 'parquet' ? .6 : .4 }); flat(world, toShape(r.poly, r.holes), m, .5); }
     for (const o of outline) flat(world, toShape(o), mat.bois, .2);
     const gr = new T.Mesh(new T.PlaneGeometry(40000, 40000), mod.M('#b4c1d2', { roughness: 1 })); gr.rotation.x = -Math.PI / 2; gr.position.set(C.x, -.6, C.y); gr.receiveShadow = true; world.add(gr);
     for (const i of doc.items) {
-      const o = new T.Group(), s = new T.Group(); o.position.set(i.x, 0, i.y); o.rotation.y = -i.rot * Math.PI / 180; if (i.flip) o.scale.x = -1; s.position.z = -i.h / 2; o.add(s); world.add(o); F[i.type](s, i.w, i.h, H, H);
+      const o = new T.Group(), s = new T.Group(); o.position.set(i.x, 0, i.y); o.rotation.y = -i.rot * Math.PI / 180; if (i.flip) o.scale.x = -1; s.position.z = -i.h / 2; o.add(s); world.add(o); o.userData.cat = FU.all[i.type].cat; furn.push(o); F[i.type](s, i.w, i.h, H, H);
       if (FU.all[i.type].cat === 'Escaliers' && i.type !== 'trappe' || i.type === 'poteau' || i.type === 'gaine') blocks.push(i);
     }
     ceil = new T.Group(); world.add(ceil); const cm = new T.MeshStandardMaterial({ color: '#fbfaf7', side: T.DoubleSide, emissive: '#fbfaf7', emissiveIntensity: .28 }), st = doc.items.filter(i => FU.all[i.type].cat === 'Escaliers' && i.type !== 'trappe').map(i => corners(i, -1));
@@ -67,7 +81,7 @@ const View3D = (() => {
   const openingsOf = w => doc.openings.filter(o => o.wall === w.id).sort((a, b) => a.pos - b.pos);
   function wallSolids(w) { const B = body(w), d = G.dirOf(B.a, B.b), l = G.len(w), at = s => ({ x: B.a.x + d.x * s, y: B.a.y + d.y * s }); let s = 0; for (const o of openingsOf(w)) { if (o.kind === 'fenetre') continue; const m = o.pos - o.w / 2; if (o.kind !== 'baie') { if (m > s) solids.push([at(s), at(m), w.t / 2]); s = o.pos + o.w / 2; } } if (l > s) solids.push([at(s), at(l), w.t / 2]); }
   function buildWalls() {
-    const top = mode === 'walk' || full ? H : Math.min(CUT, H), { mat, box, cyl } = mod, g = geo(); if (shell) { world.remove(shell); dispose(shell); } shell = new T.Group(); world.add(shell);
+    const top = mode === 'walk' || full ? H : Math.min(CUT, H), { mat, box, cyl } = mod, g = geo(); if (shell) { world.remove(shell); dispose(shell); } shell = new T.Group(); world.add(shell); doors = [];
     const inRoom = p => g.rooms.some(r => G.inside(p, r.poly));
     for (const w of doc.walls) {
       const Q = g.polys.get(w.id); if (!Q) continue; const d = G.dirOf(w.a, w.b), l = G.len(w), n = { x: -d.y, y: d.x };
@@ -75,7 +89,7 @@ const View3D = (() => {
       const part = (a, b, h0, h1) => { if (b - a < .1) return; const p = a <= 0 ? A : cut(a), r = b >= l ? Z : cut(b); prism(shell, [p[0], p[1], r[1], r[0]], h0, Math.min(h1, top), mat.mur, h1 >= top ? mat.coupe : mat.mur); }; let s = 0;
       for (const o of openingsOf(w)) {
         const a = Math.max(s, o.pos - o.w / 2), b = Math.min(l, o.pos + o.w / 2), h0 = sillOf(o), h1 = Math.min(H - 5, h0 + high(o)); part(s, a, 0, H); part(a, b, 0, h0); part(a, b, h1, H); s = b;
-        const X = openingXf(o), e = new T.Group(), W = o.w / 2, t = w.t / 2, D = Math.min(h1, top), P = mat.porte; e.position.set(X.x, 0, X.y); e.rotation.y = -Math.atan2(d.y, d.x); e.scale.set(o.fh ? -1 : 1, 1, o.fs ? -1 : 1); shell.add(e);
+        const X = openingXf(o), e = new T.Group(), W = o.w / 2, t = w.t / 2, D = Math.min(h1, top), P = mat.porte; e.position.set(X.x, 0, X.y); e.rotation.y = -Math.atan2(d.y, d.x); e.scale.set(o.fh ? -1 : 1, 1, o.fs ? -1 : 1); shell.add(e); doors.push(e);
         if (o.kind === 'passage') continue; const glass = o.kind === 'fenetre' || o.kind === 'baie', f = glass ? 4 : t + 1;
         box(e, P, -W, -f, -W + 5, f, h0, D); box(e, P, W - 5, -f, W, f, h0, D); if (h1 <= top) box(e, P, -W + 5, -f, W - 5, f, h1 - 5, h1);
         if (glass) { if (h0) box(e, P, -W + 5, -f, W - 5, f, h0, Math.min(h0 + 5, top)); box(e, mat.verre, -W + 5, -.5, W - 5, .5, h0 + (h0 ? 5 : 0), Math.min(h1 - 5, top)); if (o.w > 80) box(e, P, -3, -f, 3, f, h0, D); continue; }
@@ -87,7 +101,7 @@ const View3D = (() => {
       part(s, l, 0, H);
     }
     for (const L of g.fills) prism(shell, L, 0, top, mat.mur, mat.coupe);
-    ceil.visible = mode === 'walk'; hemi.intensity = mode === 'walk' ? 2.7 : 1.9; ren.shadowMap.needsUpdate = true; dirty = true;
+    hemi.intensity = mode === 'walk' ? 2.7 : 1.9; apply();
   }
   /* ---------- Pièces : étiquettes et point de départ de la visite ---------- */
   const inItem = (p, i, m) => { const a = -i.rot * Math.PI / 180, x = p.x - i.x, y = p.y - i.y; return Math.abs(x * Math.cos(a) - y * Math.sin(a)) < i.w / 2 + m && Math.abs(x * Math.sin(a) + y * Math.cos(a)) < i.h / 2 + m; };
@@ -128,7 +142,7 @@ const View3D = (() => {
     const was = mode; mode = 'walk'; keys.clear(); orb.enabled = false; if (was !== 'walk') buildWalls(); const [x, y, lx, ly] = go, rm = geo().rooms.find(r => G.inside({ x, y }, r.poly)); cam.fov = rm && rm.area < 40000 ? 82 : 66; cam.updateProjectionMatrix(); cam.position.copy(pt(x, y, EYE)); yaw = Math.atan2(-(lx - x), -(ly - y)); pitch = rm && rm.area < 40000 ? -.5 : -.2; ui(); dirty = true;
   }
   const defaultSpot = () => (spots.length ? spots.slice().sort((a, b) => b.area - a.area)[0].go : [C.x, C.y + R * 60, C.x, C.y]);
-  function free(x, y) { const p = { x, y }; return !solids.some(([a, b, h]) => G.project(p, a, b).d < h + 18) && !blocks.some(i => inItem(p, i, 14)); }
+  function free(x, y) { const p = { x, y }; return !solids.some(([a, b, h]) => G.project(p, a, b).d < h + 18) && !blocks.some(i => catOn(FU.all[i.type].cat) && inItem(p, i, 14)); }
   function step(dt) {
     if (mode !== 'walk' || !keys.size) return; const f = keys.has('f') - keys.has('b'), s = keys.has('r') - keys.has('l'); if (!f && !s) return; const v = 165 * dt / Math.hypot(f, s), dx = (-Math.sin(yaw) * f + Math.cos(yaw) * s) * v, dy = (-Math.cos(yaw) * f - Math.sin(yaw) * s) * v; let x = cam.position.x * 100 + C.x, y = cam.position.z * 100 + C.y; const stuck = !free(x, y);
     if (stuck || free(x + dx, y)) x += dx; if (stuck || free(x, y + dy)) y += dy; cam.position.copy(pt(x, y, EYE)); dirty = true;
@@ -143,10 +157,14 @@ const View3D = (() => {
   }
   function events() {
     const cv = ren.domElement, K = { ArrowUp: 'f', KeyW: 'f', ArrowDown: 'b', KeyS: 'b', ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r' };
+    const pop = q('#v3f'), fb = q('#v3-f'), closePop = () => { pop.hidden = true; fb.setAttribute('aria-expanded', false); };
+    fb.onclick = e => { e.stopPropagation(); if (pop.hidden) { filters(); pop.hidden = false; fb.setAttribute('aria-expanded', true); } else closePop(); };
+    pop.addEventListener('change', e => { const f = e.target.dataset.f; if (!f) return; const v = e.target.checked; if (f === 'all') for (const c of FU.cats) show.cats[c] = v; else if (f.startsWith('cat:')) show.cats[f.slice(4)] = v; else show[f] = v; filters(); apply(); if (f === 'labels' || f === 'doors') return; });
+    document.addEventListener('pointerdown', e => { if (!pop.hidden && !pop.contains(e.target) && e.target !== fb) closePop(); });
     cv.addEventListener('pointerdown', e => { if (document.activeElement) document.activeElement.blur(); if (mode === 'walk') { look = [e.clientX, e.clientY]; cv.setPointerCapture(e.pointerId); } });
     cv.addEventListener('pointermove', e => { if (!look || mode !== 'walk') return; yaw += (e.clientX - look[0]) * .0042; pitch = Math.max(-1.3, Math.min(1.3, pitch + (e.clientY - look[1]) * .0042)); look = [e.clientX, e.clientY]; dirty = true; });
     for (const n of ['pointerup', 'pointercancel']) cv.addEventListener(n, () => { look = null; });
-    window.addEventListener('keydown', e => { if (!opened || e.target.tagName === 'INPUT') return; if (e.key === 'Escape') { mode === 'walk' ? view('over') : close(); return; } if (mode === 'walk' && K[e.code] && !e.ctrlKey) { e.preventDefault(); keys.add(K[e.code]); } });
+    window.addEventListener('keydown', e => { if (!opened || e.target.tagName === 'INPUT') return; if (e.key === 'Escape' && !q('#v3f').hidden) { q('#v3f').hidden = true; q('#v3-f').setAttribute('aria-expanded', false); return; } if (e.key === 'Escape') { mode === 'walk' ? view('over') : close(); return; } if (mode === 'walk' && K[e.code] && !e.ctrlKey) { e.preventDefault(); keys.add(K[e.code]); } });
     window.addEventListener('keyup', e => keys.delete(K[e.code])); window.addEventListener('blur', () => keys.clear());
     const on3 = (id, f) => { q(id).onclick = e => { e.currentTarget.blur(); f(); }; };
     on3('#v3-over', () => view('over')); on3('#v3-top', () => view('top')); on3('#v3-walk', () => walk(defaultSpot())); on3('#v3-cut', () => { full = false; view(mode); }); on3('#v3-full', () => { full = true; view(mode); }); on3('#v3-img', shot);
@@ -157,7 +175,7 @@ const View3D = (() => {
     if (opened) return; if (!bounds(false)) { toast('Le plan est vide'); return; } cancelDraw(); setTool('select'); sel = null; render(); panel(); closeMenu(); q('#v3').hidden = false; q('#v3x').hidden = false; opened = true; q('#v3d').setAttribute('aria-pressed', true); q('#v3d').textContent = 'Retour au plan';
     try { await init(); if (!opened) return; size(); build(); full = false; view('over'); q('#v3x').hidden = true; last = performance.now(); cancelAnimationFrame(raf); raf = requestAnimationFrame(tick); } catch (e) { console.warn(e); close(); toast('Vue 3D impossible sur cet ordinateur (accélération graphique indisponible)'); }
   }
-  function close() { if (!opened) return; opened = false; keys.clear(); cancelAnimationFrame(raf); q('#v3').hidden = true; q('#v3d').setAttribute('aria-pressed', false); q('#v3d').textContent = 'Vue 3D'; render(); }
-  return { open, close, orb: () => orb, pt: (...a) => pt(...a), get opened() { return opened; }, get debug() { return { cam, mode, spots, free, solids, C, shell, world, ren, pos: cam && C ? [cam.position.x * 100 + C.x, cam.position.z * 100 + C.y].map(Math.round) : null }; } };
+  function close() { if (!opened) return; opened = false; q('#v3f').hidden = true; keys.clear(); cancelAnimationFrame(raf); q('#v3').hidden = true; q('#v3d').setAttribute('aria-pressed', false); q('#v3d').textContent = 'Vue 3D'; render(); }
+  return { open, close, orb: () => orb, pt: (...a) => pt(...a), get opened() { return opened; }, get debug() { return { furn, doors, show, sun, cam, mode, spots, free, solids, C, shell, world, ren, pos: cam && C ? [cam.position.x * 100 + C.x, cam.position.z * 100 + C.y].map(Math.round) : null }; } };
 })();
 document.querySelector('#v3d').addEventListener('click', e => { e.currentTarget.blur(); View3D.opened ? View3D.close() : View3D.open(); });
