@@ -1,7 +1,5 @@
 name: Synchro
 on:
-  push:
-    branches: [sync-dev]
   workflow_dispatch:
   workflow_call:
 jobs:
