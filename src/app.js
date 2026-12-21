@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.7.0';
 const G = window.Geo, FU = window.Furniture;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -16,7 +16,8 @@ const TINTS = ['#ffffff', '#f6ecd9', '#dfeaf7', '#e0f0e0', '#f8e3e3', '#e6e8ec']
 const ROOM_NAMES = ['Séjour', 'Cuisine', 'Chambre', 'Salle de bain', 'WC', 'Entrée', 'Couloir', 'Bureau', 'Garage', 'Terrasse'];
 
 /* ---------- Document ---------- */
-const blank = () => ({ v: 1, name: 'Nouveau plan', walls: [], openings: [], items: [], dims: [], texts: [], names: [] });
+const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+const blank = () => ({ v: 1, id: newId(), name: 'Nouveau plan', walls: [], openings: [], items: [], dims: [], texts: [], names: [] });
 let doc = blank(), filePath = null, dirty = false;
 let undoS = [], redoS = [], lastSnap = JSON.stringify(doc);
 let cache = null;
@@ -29,6 +30,7 @@ function sanitize(o) {
   const arr = a => (Array.isArray(a) ? a : []);
   const tint = c => (TINTS.includes(c) ? c : TINTS[0]);
   const d = blank();
+  d.id = /^[\w-]{8,64}$/.test(o.id) ? o.id : newId(); if (o.cloud) d.cloud = true;
   d.name = String(o.name || 'Plan').slice(0, 120); if (o.H) d.H = Math.max(180, Math.min(1000, num(o.H, 250)));
   const ids = new Map(), id = old => { const k = nid(); ids.set(old, k); return k; };
   d.walls = o.walls.map(w => ({ id: id(w.id), a: pt(w.a), b: pt(w.b), t: Math.max(1, num(w.t, 20)), off: Math.max(-200, Math.min(200, num(w.off))), al: Math.sign(num(w.al)) }));
@@ -45,7 +47,7 @@ function commit() {
   realign(); cache = null;
   for (const r of geo().rooms) { const n = nameOf(r); if (n) { n.x = r.label.x; n.y = r.label.y; } }
   const s = JSON.stringify(doc);
-  if (s !== lastSnap) { undoS.push(lastSnap); if (undoS.length > 200) undoS.shift(); redoS = []; lastSnap = s; setDirty(true); }
+  if (s !== lastSnap) { Sync.changed(); undoS.push(lastSnap); if (undoS.length > 200) undoS.shift(); redoS = []; lastSnap = s; setDirty(true); }
   autosave(); render(); panel();
 }
 function setDirty(v) {
@@ -779,14 +781,23 @@ $('#panel').addEventListener('click', e => {
 let tt; function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 3200); }
 const base = p => p.split(/[\\/]/).pop().replace(/\.koaplan$/i, '');
 async function save(as) {
+  const android = window.native && native.platform === 'android';
+  if (Sync.on && !as && !android && !filePath) { doc.cloud = true; lastSnap = JSON.stringify(doc); setDirty(false); autosave(); Sync.push(true); toast('Plan enregistré et synchronisé'); return true; }
   const path0 = as ? null : filePath, r = await native.save({ path: path0, name: doc.name, data: JSON.stringify({ app: 'koalaplan', ...doc }) });
   if (!r) return false; if (r.error) { toast('Enregistrement impossible : ' + r.error); return false; }
   if (!path0) { doc.name = base(r.path); lastSnap = JSON.stringify(doc); }
-  filePath = r.path; setDirty(false); autosave(); toast('Plan enregistré'); return true;
+  filePath = r.path; if (Sync.on) { doc.cloud = true; lastSnap = JSON.stringify(doc); Sync.push(true); }
+  setDirty(false); autosave(); toast(Sync.on ? 'Plan enregistré et synchronisé' : 'Plan enregistré'); return true;
 }
 async function okToLeave() { if (!dirty || !doc.walls.length && !doc.items.length && !doc.texts.length) return true; const a = await native.confirmUnsaved(); return a === 'discard' || a === 'save' && await save(); }
 function openData(f) { try { const d = sanitize(JSON.parse(f.data)); d.name = base(f.path); loadDoc(d, f.path); } catch (e) { toast('Ouverture impossible : ' + (e instanceof SyntaxError ? 'fichier illisible' : e.message)); } }
-async function openFile() { if (!await okToLeave()) return; const f = await native.open(); if (f && f.error) toast(f.error); else if (f) openData(f); }
+async function openFile() {
+  if (!await okToLeave()) return;
+  if (Sync.on) {
+    const r = await Sync.library(); if (!r) return;
+    if (r.cloud) { try { const d = sanitize(JSON.parse(r.cloud.data)); d.id = r.cloud.id; d.cloud = true; d.name = r.cloud.name || d.name; loadDoc(d, null); Sync.opened(r.cloud); } catch (e) { toast('Ouverture impossible : plan illisible'); } return; }
+  }
+  const f = await native.open(); if (f && f.error) toast(f.error); else if (f) openData(f); }
 async function newDoc() { if (await okToLeave()) loadDoc(blank()); }
 function sheetSVG(b) { return `<style>${CSS}</style>${planSVG({ dims: showDims })}`; }
 async function exportPNG() {
@@ -850,7 +861,7 @@ window.back = () => { // bouton retour d'Android
 };
 document.querySelectorAll('[data-tool]').forEach(b => b.addEventListener('click', () => { setTool(b.dataset.tool); b.blur(); }));
 const on = (id, fn) => $(id).addEventListener('click', e => { e.currentTarget.blur(); fn(); });
-on('#new', newDoc); on('#open', openFile); on('#save', () => save()); on('#undo', () => timeTravel(undoS, redoS)); on('#redo', () => timeTravel(redoS, undoS));
+on('#sync', () => Sync.account()); on('#new', newDoc); on('#open', openFile); on('#save', () => save()); on('#undo', () => timeTravel(undoS, redoS)); on('#redo', () => timeTravel(redoS, undoS));
 on('#export', () => { $('#exp').hidden = !$('#exp').hidden; });
 on('#pdf4', () => { closeMenu(); exportPDF('A4'); }); on('#pdf3', () => { closeMenu(); exportPDF('A3'); }); on('#png', () => { closeMenu(); exportPNG(); });
 on('#dims', () => { showDims = !showDims; $('#dims').setAttribute('aria-pressed', showDims); render(); });
@@ -882,6 +893,7 @@ native.onOpenExternal(async f => { if (await okToLeave()) openData(f); });
   let back = false;
   try { const s = JSON.parse(localStorage.getItem('kp') || 'null'); if (s && s.doc) { loadDoc(sanitize(s.doc), s.filePath, s.dirty); back = true; } } catch (e) { toast('Dernier plan illisible'); }
   if (!back) loadDoc(blank());
+  Sync.init();
   const f = await native.initialFile();
   if (f && f.data && f.path !== filePath && await okToLeave()) openData(f);
 })();

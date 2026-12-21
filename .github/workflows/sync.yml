@@ -1,0 +1,19 @@
+name: Synchro
+on:
+  push:
+    branches: [sync-dev]
+  workflow_dispatch:
+  workflow_call:
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - run: npm ci && sudo apt-get install -y xvfb >/dev/null
+      - name: Synchro entre deux appareils (émulateur Firebase)
+        run: npx -y firebase-tools@13 emulators:exec --project koalaplan-d7e4b --config tests/emulateur/firebase.json "xvfb-run -a node tests/sync.cjs node_modules/electron/dist/electron ."
+        env: { SHOTS: shots }

@@ -9,7 +9,10 @@ concurrency: release
 env:
   EXE: Programs\koalaplan\Koalaplan.exe
 jobs:
+  sync:
+    uses: ./.github/workflows/sync.yml
   build:
+    needs: sync
     runs-on: windows-latest
     outputs:
       version: ${{ steps.v.outputs.version }}

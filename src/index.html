@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' https:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' https: http://127.0.0.1:9099 http://127.0.0.1:8080">
 <title>Koalaplan</title>
 <style>
 @font-face{font-family:Raleway;font-weight:700;src:url(raleway-latin-700-normal.woff2)}
@@ -72,6 +72,7 @@ body:not(.sheet) #sheetb:not([hidden]){display:block}.lib{grid-template-columns:
   <button class="h ic" id="undo" title="Annuler (Ctrl+Z)" aria-label="Annuler"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3"/></svg></button>
   <button class="h ic" id="redo" title="Rétablir (Ctrl+Y)" aria-label="Rétablir"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5M20 9H10a6 6 0 000 12h3"/></svg></button>
   <button class="h" id="dims" aria-pressed="true" title="Afficher ou masquer les cotes automatiques">Cotes</button>
+  <button class="h" id="sync" title="Synchro"><i></i><span>Synchro</span></button>
   <button class="h" id="v3d" aria-pressed="false" title="Voir le plan en 3D et le visiter">Vue 3D</button>
   <button class="h" id="new" title="Ctrl+N">Nouveau</button><button class="h" id="open" title="Ctrl+O">Ouvrir</button><button class="h" id="save" title="Ctrl+S">Enregistrer</button>
   <div class="menu" id="morew"><button class="h ic" id="more" aria-label="Plus d’actions" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.4"/></svg></button><div id="moreMenu" hidden><button data-p="#dims">Cotes automatiques</button><button data-p="#new">Nouveau plan</button><button data-p="#open">Ouvrir un plan</button><button data-p="#save">Enregistrer</button><button data-p="#pdf4">PDF à l’échelle, A4</button><button data-p="#pdf3">PDF à l’échelle, A3</button><button data-p="#png">Image PNG</button><button data-p="#ver">Rechercher une mise à jour</button></div></div>
@@ -103,6 +104,6 @@ body:not(.sheet) #sheetb:not([hidden]){display:block}.lib{grid-template-columns:
   <div id="v3s"><div id="v3l"></div><div id="v3p" hidden><button data-m="f" aria-label="Avancer">↑</button><button data-m="l" aria-label="Aller à gauche">←</button><button data-m="b" aria-label="Reculer">↓</button><button data-m="r" aria-label="Aller à droite">→</button></div><div id="v3r" hidden></div><p id="v3t"></p><div id="v3x">Construction de la vue 3D…</div></div>
 </section>
 <footer><span id="hint"></span><span id="coord"></span><button id="ver" title="Rechercher une mise à jour"></button></footer>
-<script src="geometry.js"></script><script src="furniture.js"></script><script src="native-android.js"></script><script src="view3d.js"></script><script src="app.js"></script>
+<script src="geometry.js"></script><script src="furniture.js"></script><script src="native-android.js"></script><script src="firebase.js"></script><script src="sync.js"></script><script src="view3d.js"></script><script src="app.js"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 {
   "name": "koalaplan",
   "productName": "Koalaplan",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Plans d'architecture 2D vus de dessus",
   "author": "Thomas",
   "main": "main.js",
@@ -10,12 +10,14 @@
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
+    "firebase": "^11.10.0",
     "playwright-core": "^1.66.1",
     "three": "^0.180.0"
   },
   "scripts": {
     "dist": "electron-builder --win --x64",
-    "vendor": "esbuild build/three-entry.js --bundle --minify --format=iife --global-name=THREE --outfile=src/three.js"
+    "vendor": "esbuild build/three-entry.js --bundle --minify --format=iife --global-name=THREE --outfile=src/three.js",
+    "vendor:firebase": "esbuild build/firebase-entry.js --bundle --minify --format=iife --global-name=FB --outfile=src/firebase.js"
   },
   "build": {
     "appId": "fr.koala.koalaplan",
