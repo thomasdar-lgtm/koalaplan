@@ -10,7 +10,7 @@ const View3D = (() => {
   const catOn = c => show.cats[c] !== false;
   function apply() {
     if (!world) return; for (const o of furn) o.visible = catOn(o.userData.cat); for (const e of doors) e.visible = show.doors;
-    q('#v3l').classList.toggle('off', !show.labels); ceil.visible = mode === 'walk' && show.ceil; sun.castShadow = show.shadow; ren.shadowMap.needsUpdate = true; dirty = true;
+    q('#v3l').classList.toggle('off', !show.labels); for (const L of LV) L.ceil.visible = mode === 'walk' && L.i === wl && show.ceil; sun.castShadow = show.shadow; ren.shadowMap.needsUpdate = true; dirty = true;
     try { localStorage.setItem('kp3d', JSON.stringify(show)); } catch (e) { /* sans stockage, le choix vaut pour cette fois */ }
   }
   function filters() {
@@ -59,29 +59,49 @@ const View3D = (() => {
     return doc.items.some(i => ['wc', 'wcsuspendu', 'douche', 'douche2', 'baignoire', 'baignoireangle', 'baignoireilot', 'lavelinge'].includes(i.type) && G.inside(i, r.poly)) ? 'carrelage' : 'parquet';
   }
   function corners(i, k = 0) { return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => itemCorner({ ...i, w: i.w + k, h: i.h + k }, a, b)); }
+  let LV = [], upto = 0, wl = 0; // niveaux construits, niveau du haut affiché, niveau visité
+  const top3 = () => (mode === 'walk' ? wl : upto);
   function build() {
-    if (world) { scene.remove(world); dispose(world); } const g = geo(), { mat, add, F } = mod; H = doc.H || 250;
-    const b = bounds(false); C = { x: b.x + b.w / 2, y: b.y + b.h / 2 }; R = Math.max(2, Math.hypot(b.w, b.h) / 200);
-    furn = []; world = new T.Group(); world.scale.setScalar(.01); world.position.set(-C.x / 100, 0, -C.y / 100); scene.add(world); shell = null; outline = g.outlines; solids = []; blocks = [];
-    for (const r of g.rooms) { const n = nameOf(r), k = floorOf(r), m = mod.M(n && n.tint !== '#ffffff' ? n.tint : '#ffffff', { map: floors[k], roughness: k === 'parquet' ? .6 : .4 }); flat(world, toShape(r.poly, r.holes), m, .5); }
-    for (const o of outline) flat(world, toShape(o), mat.bois, .2);
+    if (world) { scene.remove(world); dispose(world); } const n = levels().length;
+    let bb = null; for (let i = 0; i < n; i++) { const b = withLevel(i, () => bounds(false)); if (b) bb = bb ? (() => { const x = Math.min(bb.x, b.x), y = Math.min(bb.y, b.y); return { x, y, w: Math.max(bb.x + bb.w, b.x + b.w) - x, h: Math.max(bb.y + bb.h, b.y + b.h) - y }; })() : b; }
+    bb = bb || { x: 0, y: 0, w: 400, h: 400 }; C = { x: bb.x + bb.w / 2, y: bb.y + bb.h / 2 }; R = Math.max(2, Math.hypot(bb.w, bb.h) / 200);
+    furn = []; world = new T.Group(); world.scale.setScalar(.01); world.position.set(-C.x / 100, 0, -C.y / 100); scene.add(world);
     const gr = new T.Mesh(new T.PlaneGeometry(40000, 40000), mod.M('#b4c1d2', { roughness: 1 })); gr.rotation.x = -Math.PI / 2; gr.position.set(C.x, -.6, C.y); gr.receiveShadow = true; world.add(gr);
-    for (const i of doc.items) {
-      const o = new T.Group(), s = new T.Group(); o.position.set(i.x, 0, i.y); o.rotation.y = -i.rot * Math.PI / 180; if (i.flip) o.scale.x = -1; s.position.z = -i.h / 2; o.add(s); world.add(o); o.userData.cat = FU.all[i.type].cat; furn.push(o); F[i.type](s, i.w, i.h, H, H);
-      if (FU.all[i.type].cat === 'Escaliers' && i.type !== 'trappe' || i.type === 'poteau' || i.type === 'gaine') blocks.push(i);
+    LV = []; let z = 0; for (let i = 0; i < n; i++) { const L = withLevel(i, () => buildLevel(i, z, i ? LV[i - 1].stairs : [])); LV.push(L); z += L.H + SLAB; }
+    hull = LV.flatMap(L => L.hull); if (!hull.length) hull = [{ x: bb.x, y: bb.y }, { x: bb.x + bb.w, y: bb.y + bb.h }];
+    upto = wl = doc.lv ? Math.min(doc.cur, n - 1) : 0;
+    const S = R * 1.15 + z / 200; Object.assign(sun.shadow.camera, { left: -S, right: S, top: S, bottom: -S, near: .5, far: R * 6 + z / 50 }); sun.shadow.camera.updateProjectionMatrix(); sun.position.set(-R * .95, R * 1.75 + z / 100, R * .7); orb.maxDistance = R * 9;
+  }
+  function buildLevel(i, z, holes) {
+    const g = geo(), { mat, F } = mod, L = { i, z, H: doc.H || 250, name: levels()[i].name, g: new T.Group(), ceil: new T.Group(), shell: null, solids: [], blocks: [], stairs: [], rooms: [], hull: [] };
+    L.g.position.y = z; world.add(L.g); L.g.add(L.ceil); H = L.H;
+    const inside = P => c => c.every(p => G.inside(p, P));
+    for (const r of g.rooms) { const n = nameOf(r), k = floorOf(r), m = mod.M(n && n.tint !== '#ffffff' ? n.tint : '#ffffff', { map: floors[k], roughness: k === 'parquet' ? .6 : .4 }); flat(L.g, toShape(r.poly, [...r.holes, ...holes.filter(inside(r.poly))]), m, .5); }
+    for (const o of g.outlines) {
+      const hs = holes.filter(inside(o)); flat(L.g, toShape(o, hs), mat.bois, .2);
+      if (i) { const sl = new T.Mesh(new T.ExtrudeGeometry(toShape(o, hs), { depth: SLAB, bevelEnabled: false }), mat.mur); sl.rotation.x = -Math.PI / 2; sl.position.y = -SLAB; sl.castShadow = sl.receiveShadow = true; L.g.add(sl); }
     }
-    ceil = new T.Group(); world.add(ceil); const cm = new T.MeshStandardMaterial({ color: '#fbfaf7', side: T.DoubleSide, emissive: '#fbfaf7', emissiveIntensity: .28 }), st = doc.items.filter(i => FU.all[i.type].cat === 'Escaliers' && i.type !== 'trappe').map(i => corners(i, -1));
-    for (const L of outline) { const o = flat(ceil, toShape(L, st.filter(c => c.every(p => G.inside(p, L)))), cm, H); o.castShadow = true; }
-    for (const w of doc.walls) wallSolids(w);
-    hull = [...g.polys.values()].flat().concat(doc.items.flatMap(i => corners(i))); if (!hull.length) hull = [{ x: b.x, y: b.y }, { x: b.x + b.w, y: b.y + b.h }];
-    const S = R * 1.15; Object.assign(sun.shadow.camera, { left: -S, right: S, top: S, bottom: -S, near: .5, far: R * 6 }); sun.shadow.camera.updateProjectionMatrix(); sun.position.set(-R * .95, R * 1.75, R * .7); orb.maxDistance = R * 9;
-    places(g);
+    for (const it of doc.items) {
+      const o = new T.Group(), s = new T.Group(); o.position.set(it.x, 0, it.y); o.rotation.y = -it.rot * Math.PI / 180; if (it.flip) o.scale.x = -1; s.position.z = -it.h / 2; o.add(s); L.g.add(o); o.userData.cat = FU.all[it.type].cat; furn.push(o); mod.F[it.type](s, it.w, it.h, L.H, L.H);
+      const stair = FU.all[it.type].cat === 'Escaliers' && it.type !== 'trappe'; if (stair || it.type === 'poteau' || it.type === 'gaine') L.blocks.push(it); if (stair) L.stairs.push(corners(it, -1));
+    }
+    const cm = new T.MeshStandardMaterial({ color: '#fbfaf7', side: T.DoubleSide, emissive: '#fbfaf7', emissiveIntensity: .28 });
+    for (const o of g.outlines) { const m = flat(L.ceil, toShape(o, L.stairs.filter(inside(o))), cm, L.H); m.castShadow = true; }
+    for (const w of doc.walls) wallSolids(w, L.solids);
+    L.hull = [...g.polys.values()].flat().concat(doc.items.flatMap(it => corners(it)));
+    g.rooms.forEach((r, k) => L.rooms.push({ name: guess(r, k), area: r.area, poly: r.poly, label: r.label, go: startIn(r, L) }));
+    return L;
   }
   const high = o => Math.min(H - 5, o.high || (o.kind === 'fenetre' ? 120 : o.kind === 'porte' || o.kind === 'double' || o.kind === 'coulissante' ? 204 : 215)), sillOf = o => (o.kind === 'fenetre' ? Math.min(H - 30, o.sill == null ? 95 : o.sill) : 0);
   const openingsOf = w => doc.openings.filter(o => o.wall === w.id).sort((a, b) => a.pos - b.pos);
-  function wallSolids(w) { const B = body(w), d = G.dirOf(B.a, B.b), l = G.len(w), at = s => ({ x: B.a.x + d.x * s, y: B.a.y + d.y * s }); let s = 0; for (const o of openingsOf(w)) { if (o.kind === 'fenetre') continue; const m = o.pos - o.w / 2; if (o.kind !== 'baie') { if (m > s) solids.push([at(s), at(m), w.t / 2]); s = o.pos + o.w / 2; } } if (l > s) solids.push([at(s), at(l), w.t / 2]); }
+  function wallSolids(w, out) { const B = body(w), d = G.dirOf(B.a, B.b), l = G.len(w), at = s => ({ x: B.a.x + d.x * s, y: B.a.y + d.y * s }); let s = 0; for (const o of openingsOf(w)) { if (o.kind === 'fenetre') continue; const m = o.pos - o.w / 2; if (o.kind !== 'baie') { if (m > s) out.push([at(s), at(m), w.t / 2]); s = o.pos + o.w / 2; } } if (l > s) out.push([at(s), at(l), w.t / 2]); }
   function buildWalls() {
-    const top = mode === 'walk' || full ? H : Math.min(CUT, H), { mat, box, cyl } = mod, g = geo(); if (shell) { world.remove(shell); dispose(shell); } shell = new T.Group(); world.add(shell); doors = [];
+    doors = [];
+    for (const L of LV) { L.g.visible = L.i <= top3(); withLevel(L.i, () => levelWalls(L)); }
+    places(LV[top3()]); hemi.intensity = mode === 'walk' ? 2.7 : 1.9; apply();
+  }
+  function levelWalls(L) {
+    H = L.H; const top = mode !== 'walk' && !full && L.i === upto ? Math.min(CUT, H) : H, { mat, box, cyl } = mod, g = geo(); if (L.shell) { L.g.remove(L.shell); dispose(L.shell); } const shell = L.shell = new T.Group(); L.g.add(shell);
     const inRoom = p => g.rooms.some(r => G.inside(p, r.poly));
     for (const w of doc.walls) {
       const Q = g.polys.get(w.id); if (!Q) continue; const d = G.dirOf(w.a, w.b), l = G.len(w), n = { x: -d.y, y: d.x };
@@ -100,20 +120,19 @@ const View3D = (() => {
       }
       part(s, l, 0, H);
     }
-    for (const L of g.fills) prism(shell, L, 0, top, mat.mur, mat.coupe);
-    hemi.intensity = mode === 'walk' ? 2.7 : 1.9; apply();
+    for (const Q of g.fills) prism(shell, Q, 0, top, mat.mur, mat.coupe);
   }
   /* ---------- Pièces : étiquettes et point de départ de la visite ---------- */
   const inItem = (p, i, m) => { const a = -i.rot * Math.PI / 180, x = p.x - i.x, y = p.y - i.y; return Math.abs(x * Math.cos(a) - y * Math.sin(a)) < i.w / 2 + m && Math.abs(x * Math.sin(a) + y * Math.cos(a)) < i.h / 2 + m; };
   // depuis p, la direction qui voit le plus loin dans la pièce (vers son centre de préférence)
-  const seen = (p, q) => !solids.some(([a, b, h]) => { const d = G.dirOf(p, q), X = G.lineX(p, d, a, G.dirOf(a, b)); if (!X) return false; const s = (X.x - p.x) * d.x + (X.y - p.y) * d.y; return s > 0 && s < G.dist(p, q) - 2 && G.project(X, a, b).d < h + 2; });
-  function sight(p, r) {
-    let best = { d: -1, t: r.label }; for (let k = 0; k < 24; k++) { const a = k / 24 * 2 * Math.PI, dir = { x: Math.cos(a), y: Math.sin(a) }; let lo = 0, hi = 3000; for (let i = 0; i < 16; i++) { const m = (lo + hi) / 2, q = { x: p.x + dir.x * m, y: p.y + dir.y * m }; if (G.inside(q, r.poly) && seen(p, q)) lo = m; else hi = m; } const c = G.dot(dir, G.dirOf(p, r.label)), d = lo * (1 + .35 * c); if (d > best.d) best = { d, t: { x: p.x + dir.x * lo, y: p.y + dir.y * lo } }; }
+  const seen = (p, q, L) => !L.solids.some(([a, b, h]) => { const d = G.dirOf(p, q), X = G.lineX(p, d, a, G.dirOf(a, b)); if (!X) return false; const s = (X.x - p.x) * d.x + (X.y - p.y) * d.y; return s > 0 && s < G.dist(p, q) - 2 && G.project(X, a, b).d < h + 2; });
+  function sight(p, r, L) {
+    let best = { d: -1, t: r.label }; for (let k = 0; k < 24; k++) { const a = k / 24 * 2 * Math.PI, dir = { x: Math.cos(a), y: Math.sin(a) }; let lo = 0, hi = 3000; for (let i = 0; i < 16; i++) { const m = (lo + hi) / 2, q = { x: p.x + dir.x * m, y: p.y + dir.y * m }; if (G.inside(q, r.poly) && seen(p, q, L)) lo = m; else hi = m; } const c = G.dot(dir, G.dirOf(p, r.label)), d = lo * (1 + .35 * c); if (d > best.d) best = { d, t: { x: p.x + dir.x * lo, y: p.y + dir.y * lo } }; }
     return best;
   }
-  function startIn(r) {
+  function startIn(r, L) {
     const xs = r.poly.map(p => p.x), ys = r.poly.map(p => p.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys); let best = { x: r.label.x, y: r.label.y }, bs = -1;
-    for (let i = 1; i < 18; i++) for (let j = 1; j < 18; j++) { const p = { x: x0 + (x1 - x0) * i / 18, y: y0 + (y1 - y0) * j / 18 }; if (!G.inside(p, r.poly) || r.holes.some(h => G.inside(p, h)) || !free(p.x, p.y) || doc.items.some(q => !FU.all[q.type].low && inItem(p, q, 12))) continue; const e = G.edgeDist(p, r.poly); if (e < 22) continue; const v = sight(p, r), s = v.d + Math.min(e, 45) * .5; if (s > bs) { bs = s; best = p; best.t = v.t; } }
+    for (let i = 1; i < 18; i++) for (let j = 1; j < 18; j++) { const p = { x: x0 + (x1 - x0) * i / 18, y: y0 + (y1 - y0) * j / 18 }; if (!G.inside(p, r.poly) || r.holes.some(h => G.inside(p, h)) || !free(p.x, p.y, L) || doc.items.some(q => !FU.all[q.type].low && inItem(p, q, 12))) continue; const e = G.edgeDist(p, r.poly); if (e < 22) continue; const v = sight(p, r, L), s = v.d + Math.min(e, 45) * .5; if (s > bs) { bs = s; best = p; best.t = v.t; } }
     const t = best.t || r.label; return [best.x, best.y, t.x, t.y];
   }
   // nom déduit des meubles quand la pièce n'en a pas
@@ -121,31 +140,31 @@ const View3D = (() => {
     const n = nameOf(r); if (n && n.name) return n.name; const has = (...k) => doc.items.some(q => k.includes(q.type) && G.inside(q, r.poly));
     if (has('lit2', 'lit1', 'lit140', 'lit180', 'litsuperpose', 'litbebe')) return 'Chambre'; if (has('baignoire', 'baignoireangle', 'baignoireilot', 'douche', 'douche2')) return 'Salle de bain'; if (has('wc', 'wcsuspendu')) return 'WC';
     const k = has('plaque', 'evier', 'evier2', 'cuisiniere', 'frigo', 'frigous'), s = has('canape', 'canape2', 'canapeangle', 'meridienne', 'fauteuil', 'tv'); if (k && s) return 'Séjour et cuisine'; if (k) return 'Cuisine'; if (s) return 'Séjour';
-    if (has('bureau', 'bureauangle')) return 'Bureau'; if (has('voiture', 'moto')) return 'Garage'; return r.area < 600 * 100 && doc.openings.filter(o => wallOf(o) && G.edgeDist(openingXf(o), r.poly) < 30).length > 1 ? 'Dégagement' : 'Pièce ' + (i + 1);
+    if (has('bureau', 'bureauangle')) return 'Bureau'; if (has('voiture', 'moto')) return 'Garage'; if (has('escalier', 'escalierquart', 'escalierdemi', 'colimacon')) return 'Escalier'; return r.area < 600 * 100 && doc.openings.filter(o => wallOf(o) && G.edgeDist(openingXf(o), r.poly) < 30).length > 1 ? 'Dégagement' : 'Pièce ' + (i + 1);
   }
-  function places(g) {
-    const L = q('#v3l'), B = q('#v3r'); L.textContent = ''; B.textContent = ''; labels = []; spots = [];
-    g.rooms.forEach((r, i) => { const n = guess(r, i), go = startIn(r), a = document.createElement('button'), s = document.createElement('span'), c = document.createElement('button'); spots.push({ go, area: r.area }); a.className = 'lb'; a.title = 'Visiter : ' + n; a.append(n); s.textContent = m2(r.area); a.append(s); a.onclick = () => walk(go); L.append(a); labels.push({ b: a, p: pt(r.label.x, r.label.y, 60) }); c.textContent = n; c.onclick = () => { walk(go); c.blur(); }; B.append(c); });
+  function places(L) {
+    const Lb = q('#v3l'), B = q('#v3r'); Lb.textContent = ''; B.textContent = ''; labels = []; spots = []; if (!L) return;
+    for (const r of L.rooms) { const a = document.createElement('button'), s = document.createElement('span'), c = document.createElement('button'); spots.push({ go: r.go, area: r.area }); a.className = 'lb'; a.title = 'Visiter : ' + r.name; a.append(r.name); s.textContent = m2(r.area); a.append(s); a.onclick = () => walk(r.go, L.i); Lb.append(a); labels.push({ b: a, p: pt(r.label.x, r.label.y, L.z + 60) }); c.textContent = r.name; c.onclick = () => { walk(r.go, L.i); c.blur(); }; B.append(c); }
   }
   /* ---------- Vues ---------- */
   function ui() {
     for (const m of ['over', 'top', 'walk']) q('#v3-' + m).setAttribute('aria-pressed', mode === m); q('#v3-cut').setAttribute('aria-pressed', !full); q('#v3-full').setAttribute('aria-pressed', full);
-    const w = mode === 'walk'; q('#v3p').hidden = !(w && document.body.classList.contains('touch')); q('#v3w').hidden = w; q('#v3l').hidden = w; q('#v3r').hidden = !w; q('#v3h').value = Math.round(H); q('#v3t').textContent = w ? 'Glisser pour regarder autour. Avancer avec les flèches ou ZQSD.' : 'Glisser pour tourner, clic droit pour déplacer, molette pour zoomer. Cliquer un nom de pièce pour y entrer.';
+    const w = mode === 'walk', n = q('#v3n'); n.hidden = LV.length < 2; n.innerHTML = LV.map(L => `<button data-n="${L.i}" aria-pressed="${L.i === top3()}">${esc(L.name)}</button>`).join(''); q('#v3p').hidden = !(w && document.body.classList.contains('touch')); q('#v3w').hidden = w; q('#v3l').hidden = w; q('#v3r').hidden = !w; q('#v3h').value = Math.round((LV[top3()] || {}).H || 250); q('#v3t').textContent = w ? 'Glisser pour regarder autour. Avancer avec les flèches ou ZQSD.' : 'Glisser pour tourner, clic droit pour déplacer, molette pour zoomer. Cliquer un nom de pièce pour y entrer.';
   }
   function frame(dir) {
-    cam.fov = 35; cam.updateProjectionMatrix(); const c = pt(C.x, C.y, 40), t = Math.tan(cam.fov * Math.PI / 360), d = dir.normalize(); cam.position.copy(c).addScaledVector(d, 10); cam.lookAt(c); cam.updateMatrixWorld();
-    const X = new T.Vector3().setFromMatrixColumn(cam.matrixWorld, 0), U = new T.Vector3().setFromMatrixColumn(cam.matrixWorld, 1), P3 = hull.flatMap(p => [pt(p.x, p.y, 0), pt(p.x, p.y, full ? H : CUT)]), mid = A => { const v = P3.map(p => p.clone().sub(c).dot(A)); return (Math.min(...v) + Math.max(...v)) / 2; }, mx = mid(X), mu = mid(U); c.addScaledVector(X, mx).addScaledVector(U, mu); let need = 1;
+    cam.fov = 35; cam.updateProjectionMatrix(); const c = pt(C.x, C.y, (LV[upto] || { z: 0 }).z + 40), t = Math.tan(cam.fov * Math.PI / 360), d = dir.normalize(); cam.position.copy(c).addScaledVector(d, 10); cam.lookAt(c); cam.updateMatrixWorld();
+    const X = new T.Vector3().setFromMatrixColumn(cam.matrixWorld, 0), U = new T.Vector3().setFromMatrixColumn(cam.matrixWorld, 1), P3 = LV.filter(L => L.i <= upto).flatMap(L => (L.hull.length ? L.hull : hull).flatMap(p => [pt(p.x, p.y, L.z), pt(p.x, p.y, L.z + (full || L.i < upto ? L.H : CUT))])), mid = A => { const v = P3.map(p => p.clone().sub(c).dot(A)); return (Math.min(...v) + Math.max(...v)) / 2; }, mx = mid(X), mu = mid(U); c.addScaledVector(X, mx).addScaledVector(U, mu); let need = 1;
     for (const p of P3) { const v = p.sub(c), f = v.dot(d); need = Math.max(need, f + Math.abs(v.dot(U)) / t, f + Math.abs(v.dot(X)) / (t * cam.aspect)); } orb.target.copy(c); cam.position.copy(c).addScaledVector(d, need * 1.1); orb.update(); dirty = true;
   }
   function view(m) { mode = m; keys.clear(); orb.enabled = true; buildWalls(); ui(); frame(m === 'top' ? new T.Vector3(0, 1, .001) : new T.Vector3(-.3, 1, .62)); }
-  function walk(go) {
-    const was = mode; mode = 'walk'; keys.clear(); orb.enabled = false; if (was !== 'walk') buildWalls(); const [x, y, lx, ly] = go, rm = geo().rooms.find(r => G.inside({ x, y }, r.poly)); cam.fov = rm && rm.area < 40000 ? 82 : 66; cam.updateProjectionMatrix(); cam.position.copy(pt(x, y, EYE)); yaw = Math.atan2(-(lx - x), -(ly - y)); pitch = rm && rm.area < 40000 ? -.5 : -.2; ui(); dirty = true;
+  function walk(go, li = wl) {
+    const was = mode, chg = li !== wl; wl = li; mode = 'walk'; keys.clear(); orb.enabled = false; if (was !== 'walk' || chg) buildWalls(); const [x, y, lx, ly] = go, rm = LV[wl].rooms.find(r => G.inside({ x, y }, r.poly)); cam.fov = rm && rm.area < 40000 ? 82 : 66; cam.updateProjectionMatrix(); cam.position.copy(pt(x, y, LV[wl].z + EYE)); yaw = Math.atan2(-(lx - x), -(ly - y)); pitch = rm && rm.area < 40000 ? -.5 : -.2; ui(); dirty = true;
   }
-  const defaultSpot = () => (spots.length ? spots.slice().sort((a, b) => b.area - a.area)[0].go : [C.x, C.y + R * 60, C.x, C.y]);
-  function free(x, y) { const p = { x, y }; return !solids.some(([a, b, h]) => G.project(p, a, b).d < h + 18) && !blocks.some(i => catOn(FU.all[i.type].cat) && inItem(p, i, 14)); }
+  const defaultSpot = (li = wl) => { const r = (LV[li] || LV[0]).rooms.slice().sort((a, b) => b.area - a.area)[0]; return r ? r.go : [C.x, C.y + R * 60, C.x, C.y]; };
+  function free(x, y, L = LV[wl]) { const p = { x, y }; return !L.solids.some(([a, b, h]) => G.project(p, a, b).d < h + 18) && !L.blocks.some(i => catOn(FU.all[i.type].cat) && inItem(p, i, 14)); }
   function step(dt) {
     if (mode !== 'walk' || !keys.size) return; const f = keys.has('f') - keys.has('b'), s = keys.has('r') - keys.has('l'); if (!f && !s) return; const v = 165 * dt / Math.hypot(f, s), dx = (-Math.sin(yaw) * f + Math.cos(yaw) * s) * v, dy = (-Math.cos(yaw) * f - Math.sin(yaw) * s) * v; let x = cam.position.x * 100 + C.x, y = cam.position.z * 100 + C.y; const stuck = !free(x, y);
-    if (stuck || free(x + dx, y)) x += dx; if (stuck || free(x, y + dy)) y += dy; cam.position.copy(pt(x, y, EYE)); dirty = true;
+    if (stuck || free(x + dx, y)) x += dx; if (stuck || free(x, y + dy)) y += dy; cam.position.copy(pt(x, y, LV[wl].z + EYE)); dirty = true;
   }
   function size() { const s = q('#v3s'), w = s.clientWidth, h = s.clientHeight; if (!w || !h) return; ren.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); dirty = true; }
   function tick(t) {
@@ -168,8 +187,9 @@ const View3D = (() => {
     window.addEventListener('keyup', e => keys.delete(K[e.code])); window.addEventListener('blur', () => keys.clear());
     for (const b of document.querySelectorAll('#v3p button')) { b.addEventListener('pointerdown', e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (_) { /* déjà relâché */ } keys.add(b.dataset.m); }); for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(n, () => keys.delete(b.dataset.m)); b.addEventListener('contextmenu', e => e.preventDefault()); }
     const on3 = (id, f) => { q(id).onclick = e => { e.currentTarget.blur(); f(); }; };
-    on3('#v3-over', () => view('over')); on3('#v3-top', () => view('top')); on3('#v3-walk', () => walk(defaultSpot())); on3('#v3-cut', () => { full = false; view(mode); }); on3('#v3-full', () => { full = true; view(mode); }); on3('#v3-img', shot);
-    q('#v3h').onchange = e => { const v = parseFloat(e.target.value.replace(',', '.')), h = v > 0 && v < 10 ? v * 100 : v; if (!(h >= 180 && h <= 1000)) { toast('Hauteur entre 180 et 1000 cm'); ui(); return; } doc.H = Math.round(h); commit(); const m = mode; build(); if (m === 'walk') { mode = 'over'; walk(defaultSpot()); } else view(m); };
+    on3('#v3-over', () => view('over')); on3('#v3-top', () => view('top')); on3('#v3-walk', () => walk(defaultSpot(upto), upto));
+    q('#v3n').onclick = e => { const b = e.target.closest('[data-n]'); if (!b) return; b.blur(); const i = +b.dataset.n; if (mode === 'walk') walk(defaultSpot(i), i); else { upto = wl = i; view(mode); } }; on3('#v3-cut', () => { full = false; view(mode); }); on3('#v3-full', () => { full = true; view(mode); }); on3('#v3-img', shot);
+    q('#v3h').onchange = e => { const v = parseFloat(e.target.value.replace(',', '.')), h = v > 0 && v < 10 ? v * 100 : v; if (!(h >= 180 && h <= 1000)) { toast('Hauteur entre 180 et 1000 cm'); ui(); return; } const li = top3(); if (li === (doc.lv ? doc.cur : 0)) doc.H = Math.round(h); else doc.lv[li].H = Math.round(h); commit(); const m = mode; build(); upto = wl = li; if (m === 'walk') { mode = 'over'; walk(defaultSpot(li), li); } else view(m); };
     q('#v3h').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); }; new ResizeObserver(() => { if (opened) size(); }).observe(q('#v3s'));
   }
   async function open() {
@@ -177,6 +197,6 @@ const View3D = (() => {
     try { await init(); if (!opened) return; size(); build(); full = false; view('over'); q('#v3x').hidden = true; last = performance.now(); cancelAnimationFrame(raf); raf = requestAnimationFrame(tick); } catch (e) { console.warn(e); close(); toast('Vue 3D impossible sur cet ordinateur (accélération graphique indisponible)'); }
   }
   function close() { if (!opened) return; opened = false; q('#v3f').hidden = true; keys.clear(); cancelAnimationFrame(raf); q('#v3').hidden = true; q('#v3d').setAttribute('aria-pressed', false); q('#v3d').textContent = 'Vue 3D'; render(); }
-  return { open, close, back: () => (mode === 'walk' ? view('over') : close()), orb: () => orb, pt: (...a) => pt(...a), get opened() { return opened; }, get debug() { return { furn, doors, show, sun, cam, mode, spots, free, solids, C, shell, world, ren, pos: cam && C ? [cam.position.x * 100 + C.x, cam.position.z * 100 + C.y].map(Math.round) : null }; } };
+  return { open, close, back: () => (mode === 'walk' ? view('over') : close()), orb: () => orb, pt: (...a) => pt(...a), get opened() { return opened; }, get debug() { return { LV, upto, wl, furn, doors, show, sun, cam, mode, spots, free, solids: (LV[wl] || {}).solids, C, world, ren, pos: cam && C ? [cam.position.x * 100 + C.x, cam.position.z * 100 + C.y].map(Math.round) : null, y: cam && Math.round(cam.position.y * 100) }; } };
 })();
 document.querySelector('#v3d').addEventListener('click', e => { e.currentTarget.blur(); View3D.opened ? View3D.close() : View3D.open(); });

@@ -47,7 +47,7 @@ const T=fs.mkdtempSync(path.join(os.tmpdir(),'kp-')),SHOT=process.env.SHOTS||T;f
  await p.keyboard.press('m');ok('raccourcis du plan actifs',await ev('tool')==='mur');await p.keyboard.press('Escape');await p.keyboard.press('Escape');
  // tous les meubles en 3D, rangés en grille
  await ev(`(()=>{doc=blank();const L=Object.entries(FU.all);L.forEach(([k,f],i)=>doc.items.push({id:nid(),type:k,x:(i%11)*520,y:Math.floor(i/11)*520,w:f.w,h:f.h,rot:0,flip:false,label:''}));commit();fit()})()`);
- await open();await p.click('#v3-full');await p.waitForTimeout(400);await p.screenshot({path:path.join(SHOT,'3d-meubles.png')});ok('110 meubles construits',await ev('View3D.debug.world.children.length')>=111);
+ await open();await p.click('#v3-full');await p.waitForTimeout(400);await p.screenshot({path:path.join(SHOT,'3d-meubles.png')});ok('110 meubles construits',await ev('View3D.debug.furn.length')>=110);
  for(let r=0;r<10;r++){await ev(`(()=>{const o=View3D.orb(),c=View3D.debug.cam,t=View3D.pt(2600,${r}*520,60);o.target.copy(t);c.position.set(t.x-3.4,t.y+6.2,t.z+9.5);o.update();})()`);await p.waitForTimeout(250);await p.screenshot({path:path.join(SHOT,`3d-rang${r}.png`)})}
  await ev("View3D.close()");console.log('erreurs',err);await a.close();process.exit(bad||err.length?1:0);
 })().catch(e=>{console.error(e);process.exit(1)});

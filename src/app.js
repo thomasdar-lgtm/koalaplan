@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = '1.7.0';
+const APP_VERSION = '1.8.0';
 const G = window.Geo, FU = window.Furniture;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -31,8 +31,19 @@ function sanitize(o) {
   const tint = c => (TINTS.includes(c) ? c : TINTS[0]);
   const d = blank();
   d.id = /^[\w-]{8,64}$/.test(o.id) ? o.id : newId(); if (o.cloud) d.cloud = true;
-  d.name = String(o.name || 'Plan').slice(0, 120); if (o.H) d.H = Math.max(180, Math.min(1000, num(o.H, 250)));
+  d.name = String(o.name || 'Plan').slice(0, 120);
+  Object.assign(d, sanLevel(o, num, pt, arr, tint));
+  if (Array.isArray(o.lv) && o.lv.length > 1) {
+    const cur = Math.max(0, Math.min(o.lv.length - 1, Math.round(num(o.cur)))), nm = (r, i) => String((r && r.name) || LVN(i)).slice(0, 40);
+    d.lv = o.lv.slice(0, 20).map((r, i) => (i === cur ? { name: nm(r, i) } : { name: nm(r, i), ...sanLevel({ walls: [], ...r }, num, pt, arr, tint) })); d.cur = Math.min(cur, d.lv.length - 1);
+  }
+  return d;
+}
+// un niveau du plan : murs, ouvertures, meubles, cotes, textes, noms de pièces et hauteur sous plafond
+function sanLevel(o, num, pt, arr, tint) {
+  const d = {}; if (o.H) d.H = Math.max(180, Math.min(1000, num(o.H, 250)));
   const ids = new Map(), id = old => { const k = nid(); ids.set(old, k); return k; };
+  o = { ...o, walls: arr(o.walls) };
   d.walls = o.walls.map(w => ({ id: id(w.id), a: pt(w.a), b: pt(w.b), t: Math.max(1, num(w.t, 20)), off: Math.max(-200, Math.min(200, num(w.off))), al: Math.sign(num(w.al)) }));
   d.openings = arr(o.openings).filter(x => OPEN[x.kind] && ids.has(x.wall)).map(x => ({ id: nid(), kind: x.kind, wall: ids.get(x.wall), pos: num(x.pos), w: Math.max(10, num(x.w, 80)), fh: !!x.fh, fs: !!x.fs, ...(x.high ? { high: Math.max(20, Math.min(900, num(x.high, 200))) } : {}), ...(x.sill != null && x.kind === 'fenetre' ? { sill: Math.max(0, Math.min(800, num(x.sill, 95))) } : {}) }));
   d.items = arr(o.items).filter(x => FU.all[x.type]).map(x => ({ id: nid(), type: x.type, x: num(x.x), y: num(x.y), w: Math.max(5, num(x.w, 50)), h: Math.max(5, num(x.h, 50)), rot: num(x.rot), flip: !!x.flip, label: String(x.label || '').slice(0, 60) }));
@@ -40,6 +51,54 @@ function sanitize(o) {
   d.texts = arr(o.texts).map(x => ({ id: nid(), x: num(x.x), y: num(x.y), s: Math.max(5, num(x.s, 25)), text: String(x.text || '').slice(0, 300) }));
   d.names = arr(o.names).map(x => ({ x: num(x.x), y: num(x.y), name: String(x.name || '').slice(0, 60), tint: tint(x.tint), ...(['parquet', 'carrelage', 'beton'].includes(x.sol) ? { sol: x.sol } : {}) }));
   return d;
+}
+/* ---------- Niveaux ----------
+   Le niveau affiché vit à la racine du plan (doc.walls…) ; les autres sont rangés dans doc.lv. */
+const LK = ['walls', 'openings', 'items', 'dims', 'texts', 'names', 'H'], SLAB = 20;
+const LVN = i => (i === 0 ? 'Rez-de-chaussée' : `Étage ${i}`);
+function levels() { return doc.lv || [{ name: LVN(0) }]; }
+function take() { const r = { name: doc.lv[doc.cur].name }; for (const k of LK) if (doc[k] !== undefined) r[k] = doc[k]; return r; }
+function put(r) { for (const k of LK) { if (k === 'H') { if (r.H) doc.H = r.H; else delete doc.H; } else doc[k] = r[k] || []; } }
+function withLevel(i, fn) { if (!doc.lv || i === doc.cur) return fn(); const keep = take(); put(doc.lv[i]); cache = null; try { return fn(); } finally { put(keep); cache = null; } }
+function setLevel(i) {
+  if (!doc.lv || i === doc.cur || !doc.lv[i]) return; cancelDraw(); sel = null;
+  doc.lv[doc.cur] = take(); put(doc.lv[i]); doc.lv[i] = { name: doc.lv[i].name }; doc.cur = i; cache = null; commit();
+}
+function outerWalls() { // murs qui bordent l'extérieur
+  const R = geo().rooms, inR = p => R.some(r => G.inside(p, r.poly) && !r.holes.some(h => G.inside(p, h)));
+  return doc.walls.filter(w => { const d = G.dirOf(w.a, w.b), m = { x: (w.a.x + w.b.x) / 2, y: (w.a.y + w.b.y) / 2 }, k = w.t / 2 + 6; return inR({ x: m.x - d.y * k, y: m.y + d.x * k }) !== inR({ x: m.x + d.y * k, y: m.y - d.x * k }); });
+}
+function addLevel(how) {
+  if (!doc.lv) { doc.lv = [{ name: LVN(0) }]; doc.cur = 0; } const src = how === 'ext' ? outerWalls() : how === 'tous' ? doc.walls : [];
+  doc.lv.push({ name: LVN(doc.lv.length), walls: src.map(w => ({ ...w, id: nid() })), openings: [], items: [], dims: [], texts: [], names: [], ...(doc.H ? { H: doc.H } : {}) });
+  setLevel(doc.lv.length - 1); toast(doc.lv[doc.cur].name + ' ajouté');
+}
+async function delLevel() {
+  const lv = doc.lv; if (!lv || lv.length < 2) return; const i = doc.cur, n = lv[i].name;
+  if ((doc.walls.length || doc.items.length) && !await ask('Supprimer ce niveau ?', `${esc(n)} et tout ce qu'il contient seront effacés.`, 'Supprimer')) return;
+  setLevel(i === 0 ? 1 : i - 1); doc.lv.splice(i, 1); if (doc.cur > i) doc.cur--; if (doc.lv.length === 1) { delete doc.lv; delete doc.cur; } commit(); toast(n + ' supprimé');
+}
+function ask(t, p, yes, extra = '') {
+  return new Promise(done => {
+    const d = document.createElement('div'); d.className = 'sdlg kpdlg'; d.innerHTML = `<div role="dialog" aria-modal="true"><h2>${t}</h2><p>${p}</p>${extra}<div class="r"><button data-a="">Annuler</button>${yes ? `<button class="y" data-a="ok">${yes}</button>` : ''}</div></div>`; document.body.append(d);
+    const end = v => { d.remove(); done(v); }; d.addEventListener('cancel', () => end(null)); d.addEventListener('click', e => { if (e.target === d) return end(null); const b = e.target.closest('[data-a]'); if (b) end(b.dataset.a || null); });
+  });
+}
+async function newLevelDialog() {
+  const how = await ask('Ajouter un étage', 'Il se place au-dessus des autres niveaux. Le niveau du dessous reste visible en transparence pour dessiner par-dessus.', '', '<div class="r" style="flex-direction:column;align-items:stretch;margin-bottom:12px"><button class="y" data-a="ext">Reprendre les murs extérieurs</button><button data-a="tous">Reprendre tous les murs</button><button data-a="vide">Étage vide</button></div>');
+  if (how) addLevel(how);
+}
+// contour du niveau du dessous, en transparence
+const ghosts = new WeakMap();
+function ghostSVG(r) {
+  if (ghosts.has(r)) return ghosts.get(r); const { polys } = G.wallPolys(r.walls || []); let s = '<g pointer-events="none" opacity=".18">';
+  for (const q of polys.values()) s += `<path fill="#1b2636" d="${path(q)}"/>`;
+  for (const i of r.items || []) if (FU.all[i.type] && FU.all[i.type].cat === 'Escaliers') s += `<g class="it" transform="translate(${n1(i.x)} ${n1(i.y)}) rotate(${n1(i.rot)})">${FU.all[i.type].draw(i.w, i.h)}</g>`;
+  s += '</g>'; ghosts.set(r, s); return s;
+}
+function levelBar() {
+  const L = levels(), b = $('#lvb'); b.innerHTML = L.map((r, i) => `<button data-lv="${i}" aria-pressed="${i === doc.cur}">${esc(r.name)}</button>`).join('') + '<button data-lv="+" title="Ajouter un étage" aria-label="Ajouter un étage">+ Étage</button>';
+  b.hidden = L.length === 1 && !doc.walls.length;
 }
 function nameOf(room) { return doc.names.find(n => G.inside(n, room.poly) && !room.holes.some(h => G.inside(n, h))); }
 
@@ -118,6 +177,7 @@ function itemSVG(i, ghost) {
 function planSVG(o) {
   const g = geo(); let s = '';
   g.rooms.forEach((r, i) => { const n = nameOf(r); s += `<path class="rm" data-k="room" data-id="${i}" fill-rule="evenodd" fill="${n ? n.tint : '#fff'}" d="${path(r.poly, r.holes)}"/>`; });
+  if (doc.lv && doc.cur > 0 && doc.lv[doc.cur - 1]) s += ghostSVG(doc.lv[doc.cur - 1]); // niveau du dessous, en transparence
   for (const i of doc.items) if (FU.all[i.type].low) s += itemSVG(i); // tapis et sols sous les meubles
   for (const i of doc.items) if (!FU.all[i.type].low) s += itemSVG(i);
   for (const w of doc.walls) if (g.polys.has(w.id)) s += `<path class="w" data-k="walls" data-id="${w.id}" d="${path(g.polys.get(w.id))}"/>`;
@@ -192,7 +252,7 @@ function draw() {
   $('#scale i').style.width = bar * k + 'px'; $('#scale b').textContent = bar / 100 + ' m';
   $('#zoomv').textContent = Math.round(k * 100) + ' %';
   chrome();
-  $('#empty').hidden = !!(doc.walls.length || doc.items.length || doc.texts.length || doc.dims.length || draft || tool !== 'select');
+  $('#empty').hidden = !!(doc.lv || doc.walls.length || doc.items.length || doc.texts.length || doc.dims.length || draft || tool !== 'select');
   hud();
 }
 const SEL = '#2563eb';
@@ -735,15 +795,18 @@ function panel() {
   else if (o && sel.k === 'texts') h = `<h2>Texte</h2><label class="f"><span>Contenu</span><span class="i"><input data-f="text" value="${esc(o.text)}"></span></label>${fld('Taille', 's', cmv(o.s))}${btn('del', 'Supprimer', 'red')}`;
   else if (o && sel.k === 'dims') h = `<h2>Cote</h2><p class="big">${met(G.dist(o.a, o.b))} m</p>${btn('del', 'Supprimer', 'red')}`;
   else {
-    const g = geo().rooms, tot = g.reduce((s, x) => s + x.area, 0);
-    h = (g.length ? `<h2>Surfaces</h2><table>${g.map((x, i) => `<tr data-room="${i}"><td>${esc((nameOf(x) || {}).name || 'Pièce sans nom')}</td><td>${m2(x.area)}</td></tr>`).join('')}<tr class="tot"><td>Total</td><td>${m2(tot)}</td></tr></table>` : '') + `<h2>Meubles</h2>${library()}`;
+    const g = geo().rooms, tot = g.reduce((s, x) => s + x.area, 0), L = doc.lv, all = L ? L.reduce((s, _, i) => s + withLevel(i, () => geo().rooms.reduce((a, x) => a + x.area, 0)), 0) : 0;
+    h = (L ? `<h2>Niveau</h2><label class="f"><span>Nom</span><span class="i"><input data-f="lvname" value="${esc(L[doc.cur].name)}"></span></label>${fld('Sous plafond', 'lvh', cmv(doc.H || 250))}<div class="row">${btn('lvdel', 'Supprimer ce niveau', 'red')}</div>` : '') +
+      (g.length ? `<h2>Surfaces${L ? ' du niveau' : ''}</h2><table>${g.map((x, i) => `<tr data-room="${i}"><td>${esc((nameOf(x) || {}).name || 'Pièce sans nom')}</td><td>${m2(x.area)}</td></tr>`).join('')}<tr class="tot"><td>Total</td><td>${m2(tot)}</td></tr>${L ? `<tr class="tot"><td>Tous les niveaux</td><td>${m2(all)}</td></tr>` : ''}</table>` : '') + `<h2>Meubles</h2>${library()}`;
   }
-  el.innerHTML = h; el.scrollTop = top; chrome();
+  el.innerHTML = h; el.scrollTop = top; levelBar(); chrome();
 }
 $('#panel').addEventListener('change', e => {
   const f = e.target.dataset.f; if (!f) return;
   const o = selObj(), r = selRoom(), raw = e.target.value, v = parseFloat(raw.replace(',', '.')), ok = v > 0 && v <= 10000;
   if (f === 'name' && r) { setName(r, { name: raw.trim() }); return; }
+  if (f === 'lvname' && doc.lv) { doc.lv[doc.cur].name = raw.trim().slice(0, 40) || LVN(doc.cur); commit(); return; }
+  if (f === 'lvh') { const h = v > 0 && v < 10 ? v * 100 : v; if (h >= 180 && h <= 1000) { doc.H = Math.round(h); commit(); } else { toast('Hauteur entre 180 et 1000 cm'); panel(); } return; }
   if (f === 'text' && o) { o.text = raw; commit(); return; }
   if (f === 'label' && o) { o.label = raw.trim(); commit(); return; }
   if (f === 'rot' && o && Number.isFinite(v)) { o.rot = ((v % 360) + 360) % 360; commit(); return; }
@@ -770,6 +833,7 @@ $('#panel').addEventListener('click', e => {
   if (d.set === 'sol' && r) setName(r, { sol: d.v || undefined });
   if (d.set === 'kind') { if (tool === 'porte') doorKind = d.v; else winKind = d.v; panel(); }
   if (d.set === 'okind') { o.kind = d.v; delete o.high; delete o.sill; commit(); }
+  if (d.a === 'lvdel') delLevel();
   if (d.a === 'cut') setTool('decoupe'); if (d.a === 'gomme') setTool('gomme');
   if (d.a === 'del') del(); if (d.a === 'dup') duplicate(); if (d.a === 'rot') rotate90(); if (d.a === 'flip' && o) { o.flip = !o.flip; commit(); }
   if (d.a === 'fh') { o.fh = !o.fh; commit(); } if (d.a === 'fs') { o.fs = !o.fs; commit(); }
@@ -806,9 +870,10 @@ async function exportPNG() {
   const s = `<svg xmlns="http://www.w3.org/2000/svg" width="${W * k}" height="${H * k}" viewBox="${b.x - m} ${b.y - m} ${W} ${H}"><rect x="${b.x - m}" y="${b.y - m}" width="${W}" height="${H}" fill="#fff"/>${sheetSVG()}</svg>`;
   const im = new Image(); im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(s); await im.decode();
   const c = document.createElement('canvas'); c.width = Math.round(W * k); c.height = Math.round(H * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
-  const bl = await new Promise(r => c.toBlob(r, 'image/png')), x = await native.exportPng({ name: doc.name, bytes: new Uint8Array(await bl.arrayBuffer()) });
+  const bl = await new Promise(r => c.toBlob(r, 'image/png')), x = await native.exportPng({ name: docTitle(), bytes: new Uint8Array(await bl.arrayBuffer()) });
   if (x && x.error) toast('Export impossible : ' + x.error); else if (x) toast(x.msg || 'Image exportée');
 }
+const docTitle = () => doc.name + (doc.lv ? ' - ' + doc.lv[doc.cur].name : '');
 function pdfPage(size) {
   const b = bounds(showDims); if (!b) return null;
   const [s, l] = size === 'A3' ? [297, 420] : [210, 297], M = 10, foot = 16;
@@ -820,12 +885,12 @@ function pdfPage(size) {
 .p{position:absolute;left:${M}mm;top:${M}mm;width:${aw}mm;height:${ah}mm}.c{position:absolute;left:${M}mm;right:${M}mm;bottom:${M}mm;height:11mm;border-top:.4mm solid #1b2636;display:flex;align-items:flex-end;gap:10mm}
 .c b{font-size:13pt;flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.s{border:solid #1b2636;border-width:0 .3mm .3mm;width:${bar * 10 / d}mm;text-align:center;font-size:8pt}</style>
 <svg class="p" viewBox="${b.x + b.w / 2 - vw / 2} ${b.y + b.h / 2 - vh / 2} ${vw} ${vh}">${sheetSVG()}</svg>
-<div class="c"><b>${esc(doc.name)}</b>${tot ? `<span>Surface totale ${m2(tot)}</span>` : ''}<span>Échelle 1:${d} (${size})</span><span class="s">${bar / 100} m</span><span>${new Date().toLocaleDateString('fr-FR')}</span></div>`;
+<div class="c"><b>${esc(docTitle())}</b>${tot ? `<span>Surface totale ${m2(tot)}</span>` : ''}<span>Échelle 1:${d} (${size})</span><span class="s">${bar / 100} m</span><span>${new Date().toLocaleDateString('fr-FR')}</span></div>`;
   return { html, landscape: land, d };
 }
 async function exportPDF(size) {
   const p = pdfPage(size); if (!p) return toast('Le plan est vide');
-  const x = await native.exportPdf({ name: doc.name, html: p.html, size, landscape: p.landscape });
+  const x = await native.exportPdf({ name: docTitle(), html: p.html, size, landscape: p.landscape });
   if (x && x.error) toast('Export impossible : ' + x.error); else if (x) toast('PDF exporté à l’échelle 1:' + p.d);
 }
 function example() {
@@ -842,6 +907,7 @@ function example() {
   loadDoc(d, null, false); commit(); undoS = []; setDirty(false); autosave();
 }
 
+$('#lvb').addEventListener('click', e => { const b = e.target.closest('[data-lv]'); if (!b) return; b.blur(); if (b.dataset.lv === '+') newLevelDialog(); else setLevel(+b.dataset.lv); });
 /* ---------- Barre du haut ---------- */
 function closeMenu() { $('#exp').hidden = true; $('#moreMenu').hidden = true; $('#more').setAttribute('aria-expanded', false); }
 $('#more').addEventListener('click', e => { e.stopPropagation(); const m = $('#moreMenu'), o = m.hidden; closeMenu(); m.hidden = !o; $('#more').setAttribute('aria-expanded', o); });
