@@ -13,7 +13,7 @@ jobs:
         with: { node-version: 22, cache: npm }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '21' }
-      - run: npm ci && sudo apt-get install -y xvfb >/dev/null
+      - run: npm ci && node node_modules/electron/install.js && ls node_modules/electron/dist/electron && sudo apt-get install -y xvfb >/dev/null
       - name: Synchro entre deux appareils (émulateur Firebase)
         run: npx -y firebase-tools@13 emulators:exec --project koalaplan-d7e4b --config tests/emulateur/firebase.json "xvfb-run -a node $GITHUB_WORKSPACE/tests/sync.cjs $GITHUB_WORKSPACE/node_modules/electron/dist/electron $GITHUB_WORKSPACE"
         env: { SHOTS: /tmp/shots }
