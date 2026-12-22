@@ -47,6 +47,7 @@ with S() as p:
     ev("$('.metre .mb').scrollTop=9999");g.wait_for_timeout(100);g.screenshot(path=os.environ.get('SHOTS','/tmp')+'/metres2.png');ok('retour : ferme les métrés',ev('back()') and not ev("!!$('.metre')"))
     ev("loadDoc(blank())");g.wait_for_timeout(200)
     if W>700: # tablette : tout doit tenir dans la barre du haut ; la suite ne concerne que le téléphone
+        ev("doc.name='Maison de Thomas avec agrandissement côté jardin et garage';setDirty(true)")
         ok('barre du haut dans l’écran',ev("[...document.querySelectorAll('header button')].every(b=>b.getBoundingClientRect().right<=innerWidth)"));ok('exports accessibles',g.is_visible('#export') or g.is_visible('#more'));g.screenshot(path=os.environ.get('SHOTS','/tmp')+'/tablette.png');print('erreurs',err);sys.exit(1 if bad or err else 0)
     g.tap('#start');ev('view.k=.5;view.x=-100;view.y=-240;render()');g.wait_for_timeout(50)
     swipe((0,0),(420,340));ok('pièce tracée au doigt',ev('geo().rooms.length')==1,ev('JSON.stringify(geo().rooms.map(r=>Math.round(r.area)))'))

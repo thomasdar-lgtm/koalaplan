@@ -55,7 +55,8 @@ footer{grid-column:1/-1;border-top:1px solid var(--ln);display:flex;align-items:
 #sheetb{position:absolute;left:12px;bottom:48px;background:var(--navy);height:44px;padding:0 16px;border-radius:22px;font-weight:600;box-shadow:0 6px 18px #0005;z-index:3}
 #v3p{position:absolute;right:14px;bottom:14px;display:grid;grid-template-columns:repeat(3,56px);gap:6px}#v3p button{height:56px;background:#00071ad9;border-radius:12px;font-size:22px;touch-action:none;user-select:none;-webkit-user-select:none}#v3p button:active{background:var(--ye);color:#00071a}#v3p [data-m=f]{grid-column:2}#v3p [data-m=l]{grid-column:1}
 body.touch .lib button{min-height:92px}body.touch .seg button,body.touch .b,body.touch .chips button{min-height:40px}body.touch .i input{padding:9px 8px}
-@media (min-width:701px) and (max-width:1040px){#dims,#style,#new,#open,#save,#expw{display:none}#morew{display:block}}
+@media (max-width:1040px){header .h{padding:0 9px}}
+@media (min-width:701px) and (max-width:980px){#dims,#style,#new,#open,#save,#expw{display:none}#morew{display:block}}
 @media (max-width:700px){
 body{grid-template:52px minmax(0,1fr) 64px/minmax(0,1fr);padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
 header{padding:0 6px 0 8px;gap:2px}header h1,#dot,#dims,#style,#new,#open,#save,#expw,#redo{display:none}header img{width:32px;height:32px}#docname{min-width:0;width:0;flex:1 1 0;field-sizing:fixed;max-width:none;font-size:15px;text-overflow:ellipsis}.sp{display:none}#morew{display:block}#v3d{font-size:14px}
