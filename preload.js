@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('native', {
   save: a => ipcRenderer.invoke('save', a),
   confirmUnsaved: () => ipcRenderer.invoke('confirm-unsaved'),
   exportPng: a => ipcRenderer.invoke('export-png', a),
+  exportCsv: a => ipcRenderer.invoke('export-csv', a),
   exportPdf: a => ipcRenderer.invoke('export-pdf', a),
   setTitle: t => ipcRenderer.send('title', t),
   checkUpdate: () => ipcRenderer.invoke('check-update'),

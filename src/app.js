@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = '1.11.0';
+const APP_VERSION = '1.12.0';
 const G = window.Geo, FU = window.Furniture;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -50,7 +50,7 @@ function sanLevel(o, num, pt, arr, tint) {
   d.items = arr(o.items).filter(x => FU.all[x.type]).map(x => ({ id: nid(), type: x.type, x: num(x.x), y: num(x.y), w: Math.max(5, num(x.w, 50)), h: Math.max(5, num(x.h, 50)), rot: num(x.rot), flip: !!x.flip, label: String(x.label || '').slice(0, 60) }));
   d.dims = arr(o.dims).map(x => ({ id: nid(), a: pt(x.a), b: pt(x.b) }));
   d.texts = arr(o.texts).map(x => ({ id: nid(), x: num(x.x), y: num(x.y), s: Math.max(5, num(x.s, 25)), text: String(x.text || '').slice(0, 300) }));
-  d.names = arr(o.names).map(x => ({ x: num(x.x), y: num(x.y), name: String(x.name || '').slice(0, 60), tint: tint(x.tint), ...(Styles.FLOORS.includes(x.sol) ? { sol: x.sol } : {}) }));
+  d.names = arr(o.names).map(x => ({ x: num(x.x), y: num(x.y), name: String(x.name || '').slice(0, 60), tint: tint(x.tint), ...(Styles.FLOORS.includes(x.sol) ? { sol: x.sol } : {}), ...(typeof x.peint === 'boolean' ? { peint: x.peint } : {}) }));
   return d;
 }
 /* ---------- Niveaux ----------
@@ -870,7 +870,7 @@ function panel() {
   else {
     const g = geo().rooms, tot = g.reduce((s, x) => s + x.area, 0), L = doc.lv, all = L ? L.reduce((s, _, i) => s + withLevel(i, () => geo().rooms.reduce((a, x) => a + x.area, 0)), 0) : 0;
     h = (L ? `<h2>Niveau</h2><label class="f"><span>Nom</span><span class="i"><input data-f="lvname" value="${esc(L[doc.cur].name)}"></span></label>${fld('Sous plafond', 'lvh', cmv(doc.H || 250))}<div class="row">${btn('lvdel', 'Supprimer ce niveau', 'red')}</div>` : '') +
-      (g.length ? `<h2>Surfaces${L ? ' du niveau' : ''}</h2><table>${g.map((x, i) => `<tr data-room="${i}"><td>${esc((nameOf(x) || {}).name || 'Pièce sans nom')}</td><td>${m2(x.area)}</td></tr>`).join('')}<tr class="tot"><td>Total</td><td>${m2(tot)}</td></tr>${L ? `<tr class="tot"><td>Tous les niveaux</td><td>${m2(all)}</td></tr>` : ''}</table>` : '') + Multi.pasteBtn() + `<h2>Meubles</h2>${library()}`;
+      (g.length ? `<h2>Surfaces${L ? ' du niveau' : ''}</h2><table>${g.map((x, i) => `<tr data-room="${i}"><td>${esc((nameOf(x) || {}).name || 'Pièce sans nom')}</td><td>${m2(x.area)}</td></tr>`).join('')}<tr class="tot"><td>Total</td><td>${m2(tot)}</td></tr>${L ? `<tr class="tot"><td>Tous les niveaux</td><td>${m2(all)}</td></tr>` : ''}</table><div class="row">${btn('metres', 'Métrés et quantités')}</div>` : '') + Multi.pasteBtn() + `<h2>Meubles</h2>${library()}`;
   }
   el.innerHTML = h; el.scrollTop = top; levelBar(); chrome();
 }
@@ -907,7 +907,7 @@ $('#panel').addEventListener('click', e => {
   if (d.set === 'kind') { if (tool === 'porte') doorKind = d.v; else winKind = d.v; panel(); }
   if (d.set === 'okind') { o.kind = d.v; delete o.high; delete o.sill; commit(); }
   if (d.a && Multi.action(d.a)) { b.blur && b.blur(); return; }
-  if (d.a === 'lvdel') delLevel();
+  if (d.a === 'metres') Metres.open(); if (d.a === 'lvdel') delLevel();
   if (d.a === 'cut') setTool('decoupe'); if (d.a === 'gomme') setTool('gomme');
   if (d.a === 'del') del(); if (d.a === 'dup') duplicate(); if (d.a === 'rot') rotate90(); if (d.a === 'flip' && o) { o.flip = !o.flip; commit(); }
   if (d.a === 'fh') { o.fh = !o.fh; commit(); } if (d.a === 'fs') { o.fs = !o.fs; commit(); }
@@ -1018,7 +1018,7 @@ on('#sync', () => Sync.account()); on('#new', newDoc); on('#open', openFile); on
 on('#export', () => { $('#exp').hidden = !$('#exp').hidden; });
 on('#pdf4', () => { closeMenu(); exportPDF('A4'); }); on('#pdf3', () => { closeMenu(); exportPDF('A3'); }); on('#png', () => { closeMenu(); exportPNG(); });
 on('#dims', () => { showDims = !showDims; $('#dims').setAttribute('aria-pressed', showDims); render(); });
-on('#style', styleDialog); on('#paste', () => Multi.paste()); on('#selall', () => Multi.selectAll()); on('#zin', () => zoom(1.25)); on('#zout', () => zoom(.8)); on('#fit', fit); on('#ex', example); on('#start', () => setTool('piece'));
+on('#style', styleDialog); on('#metres', () => { closeMenu(); Metres.open(); }); on('#paste', () => Multi.paste()); on('#selall', () => Multi.selectAll()); on('#zin', () => zoom(1.25)); on('#zout', () => zoom(.8)); on('#fit', fit); on('#ex', example); on('#start', () => setTool('piece'));
 $('#docname').addEventListener('change', e => { doc.name = e.target.value.trim() || 'Plan'; commit(); });
 window.addEventListener('resize', render); window.addEventListener('beforeunload', autosave);
 

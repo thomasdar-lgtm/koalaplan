@@ -43,6 +43,7 @@
     async save({ path, name, data }) { const n = path && K.exists(path) ? path : uniq(name), e = K.write(n, data); return e ? { error: e } : { path: n }; },
     confirmUnsaved: () => dialog('<h2>Plan modifié</h2><p>Enregistrer les modifications du plan en cours ?</p><div class="r"><button data-a="cancel">Annuler</button><button data-a="discard">Ne pas enregistrer</button><button class="y" data-a="save">Enregistrer</button></div>', (d, end) => d.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) end(b.dataset.a); })).then(v => v || 'cancel'),
     async exportPng({ name, bytes }) { const e = K.exportFile(safe(name) + '.png', b64(bytes), 'image/png'); return e ? { error: e } : { msg: 'Image enregistrée dans Téléchargements › Koalaplan' }; },
+    async exportCsv({ name, text }) { const e = K.exportFile(safe(name) + '.csv', b64(new TextEncoder().encode(text)), 'text/csv'); return e ? { error: e } : { msg: 'Tableau enregistré dans Téléchargements › Koalaplan' }; },
     async exportPdf({ name, html, size, landscape }) { K.printPdf(safe(name), html, size, !!landscape); return null; },
     checkUpdate() { const p = next('update'); K.checkUpdate(); return p; }, installUpdate() { K.installUpdate(); },
     onUpdate: f => on('update', f), onOpenExternal: f => on('open', x => f({ path: uniq(String(x.path || 'Plan').replace(/\.[^.]*$/, '')), data: x.data }))

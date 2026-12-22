@@ -77,6 +77,14 @@ ipcMain.handle('export-png', (_e, { name, bytes }) => guarded(async () => {
   return { path: r.filePath };
 }));
 
+ipcMain.handle('export-csv', (_e, { name, text }) => guarded(async () => {
+  const r = await dialog.showSaveDialog(win, { title: 'Exporter le tableau', defaultPath: path.join(app.getPath('documents'), safeName(name) + '.csv'), filters: [{ name: 'Tableau CSV', extensions: ['csv'] }] });
+  if (r.canceled) return null;
+  fs.writeFileSync(r.filePath, String(text), 'utf8');
+  shell.showItemInFolder(r.filePath);
+  return { path: r.filePath };
+}));
+
 ipcMain.handle('export-pdf', (_e, { name, html, size, landscape }) => guarded(async () => {
   const r = await dialog.showSaveDialog(win, { title: 'Exporter en PDF', defaultPath: path.join(app.getPath('documents'), safeName(name) + '.pdf'), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
   if (r.canceled) return null;
