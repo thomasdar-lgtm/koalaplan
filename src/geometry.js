@@ -69,7 +69,7 @@
         out.get(B.w.id)[B.end + '-'] = X || pb;
         pts.push(X || pa); if (!X) pts.push(pb);
       }
-      if (L.length > 1) fills.push(pts);
+      if (L.length > 1) { pts.ws = L.map(n => n.w); fills.push(pts); }
     }
     const polys = new Map();
     for (const [id, o] of out) polys.set(id, [o['a-'], o['a+'], o['b-'], o['b+']]);

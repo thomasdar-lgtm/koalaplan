@@ -6,11 +6,12 @@
   const TYPES = { aucun: 'Aucun', p2: '2 pans', p4: '4 pans', p1: '1 pan', plat: 'Plat' };
   const COVERS = { tuile: 'Tuile rouge', claire: 'Tuile claire', ardoise: 'Ardoise', zinc: 'Zinc' };
   const GROUNDS = { neutre: 'Neutre', pelouse: 'Pelouse', gravier: 'Gravier', sable: 'Sable' };
-  const DEF = { type: 'p2', pitch: 25, over: 40, dir: 'auto', cover: 'tuile' };
+  const DEF = { type: 'p2', pitch: 25, over: 40, dir: 'auto', low: 'auto', cover: 'tuile' };
+  const SIDES = { auto: 'Automatique', n: 'Haut du plan', s: 'Bas du plan', o: 'Gauche du plan', e: 'Droite du plan' }, OPP = { n: 's', s: 'n', o: 'e', e: 'o' };
   const lim = (v, a, b, d) => (Number.isFinite(+v) ? Math.max(a, Math.min(b, +v)) : d);
   function clean(r) {
     r = r && typeof r === 'object' ? r : {};
-    return { type: TYPES[r.type] ? r.type : DEF.type, pitch: lim(r.pitch, 5, 60, DEF.pitch), over: lim(r.over, 0, 150, DEF.over), dir: ['auto', 'x', 'y'].includes(r.dir) ? r.dir : 'auto', cover: COVERS[r.cover] ? r.cover : DEF.cover };
+    return { type: TYPES[r.type] ? r.type : DEF.type, pitch: lim(r.pitch, 5, 60, DEF.pitch), over: lim(r.over, 0, 150, DEF.over), dir: ['auto', 'x', 'y'].includes(r.dir) ? r.dir : 'auto', low: Object.hasOwn(SIDES, r.low) ? r.low : 'auto', cover: COVERS[r.cover] ? r.cover : DEF.cover };
   }
   const inAny = (p, P) => P.some(q => G.inside(p, q));
   const ccw = P => (G.area(P) < 0 ? P.slice().reverse() : P);
@@ -93,7 +94,7 @@
     for (const r of cover) if (low(r)) { const hi = Object.entries(r.at).sort((a, b) => b[1] - a[1])[0][0], sp = hi === 'n' || hi === 's' ? r.y1 - r.y0 : r.x1 - r.x0; mono(r, hi, r.at, opt.over, Math.min(t, room / sp), out); }
     if (opt.type === 'p4') { for (const r of all) if (!low(r)) hip(rect(r.x0, r.y0, r.x1, r.y1), opt.over, t, out); } else for (const r of cover) {
       if (low(r)) continue; const w = r.x1 - r.x0, d = r.y1 - r.y0, dir = opt.dir !== 'auto' ? opt.dir : w >= d ? 'x' : 'y';
-      if (opt.type === 'p1') { mono(r, dir === 'x' ? 'n' : 'o', { n: 0, s: 0, o: 0, e: 0 }, opt.over, t, out); continue; }
+      if (opt.type === 'p1') { mono(r, OPP[opt.low] || (dir === 'x' ? 'n' : 'o'), { n: 0, s: 0, o: 0, e: 0 }, opt.over, t, out); continue; }
       const c = {}; for (const m of done) { // une aile s'arrête au faîtage du corps principal
         if (m.dir === dir) continue;
         if (dir === 'x' && r.y0 >= m.y0 - 2 && r.y1 <= m.y1 + 2) { const k = (m.x0 + m.x1) / 2; if (r.x0 >= m.x0 - 2 && r.x0 < m.x1) c.a = k; if (r.x1 <= m.x1 + 2 && r.x1 > m.x0) c.b = k; }
@@ -108,5 +109,5 @@
   }
   // hauteur du dessus de la charpente au point p (null hors du toit)
   function heightAt(R, p) { let m = null; for (const s of R.slopes) if (G.inside(p, s.poly)) { const h = s.h(p); if (m == null || h > m) m = h; } return m; }
-  root.Roof = { TYPES, COVERS, GROUNDS, DEF, clean, roofFor, heightAt, maxRects };
+  root.Roof = { SIDES, TYPES, COVERS, GROUNDS, DEF, clean, roofFor, heightAt, maxRects };
 })(typeof window !== 'undefined' ? window : globalThis);

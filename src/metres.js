@@ -10,23 +10,23 @@ const Metres = (() => {
   const painted = n => (n && n.peint != null ? n.peint : !/terrasse|balcon/.test(plain((n && n.name) || '')));
   // cloisons qui ne ferment rien : elles ajoutent leurs deux faces à la pièce
   function stubs(r) {
-    let s = 0; for (const w of doc.walls) {
+    let s = 0, low = 0; for (const w of doc.walls) {
       const l = G.len(w); if (l < 1) continue; const d = G.dirOf(w.a, w.b), at = k => ({ x: w.a.x + d.x * k, y: w.a.y + d.y * k }), J = junctions(w).map(j => j.s);
-      for (let i = 1; i < J.length; i++) { const m = J[i - 1], n = J[i], c = at((m + n) / 2); if (n - m < 1 || !inR(c, r) || G.edgeDist(c, r.poly) < .5) continue; let k = 0; const N = Math.ceil(n - m); for (let j = 0; j < N; j++) if (inR(at(m + (j + .5) * (n - m) / N), r)) k++; s += 2 * k * (n - m) / N; }
-      for (const e of ['a', 'b']) if (inR(w[e], r) && G.edgeDist(w[e], r.poly) > .5 && !doc.walls.some(o => o !== w && G.project(w[e], o.a, o.b).d < 1)) s += w.t; // bout libre
-    } return s;
+      for (let i = 1; i < J.length; i++) { const m = J[i - 1], n = J[i], c = at((m + n) / 2); if (n - m < 1 || !inR(c, r) || G.edgeDist(c, r.poly) < .5) continue; let k = 0; const N = Math.ceil(n - m); for (let j = 0; j < N; j++) if (inR(at(m + (j + .5) * (n - m) / N), r)) k++; const q = 2 * k * (n - m) / N; s += q; low += q * (roomH() - wallH(w)); }
+      for (const e of ['a', 'b']) if (inR(w[e], r) && G.edgeDist(w[e], r.poly) > .5 && !doc.walls.some(o => o !== w && G.project(w[e], o.a, o.b).d < 1)) { s += w.t; low += w.t * (roomH() - wallH(w)); } // bout libre
+    } return { s, low };
   }
   const loop = L => L.reduce((s, p, i) => s + G.dist(p, L[(i + 1) % L.length]), 0);
   function level(i) {
     return withLevel(i, () => {
       const H = doc.H || 250, ops = doc.openings.filter(wallOf);
       const rooms = geo().rooms.map(r => {
-        const n = nameOf(r), per = loop(r.poly) + r.holes.reduce((s, h) => s + loop(h), 0) + stubs(r); let foot = 0, hole = 0, doors = 0, wins = 0;
+        const n = nameOf(r), stub = stubs(r), miss = stub.low + [r.poly, ...r.holes].reduce((s, P) => s + P.reduce((q, a, k) => q + lowSpans(a, P[(k + 1) % P.length]).reduce((z, [m, n, h]) => z + (n - m) * (H - h), 0), 0), 0), per = loop(r.poly) + r.holes.reduce((s, h) => s + loop(h), 0) + stub.s; let foot = 0, hole = 0, doors = 0, wins = 0;
         for (const o of ops) { const q = openingXf(o); let seen = false; for (const s of [1, -1]) { const k = s * (q.t / 2 + 1.5); if (!inR({ x: q.x - q.d.y * k, y: q.y + q.d.x * k }, r)) continue;
-          const sl = sillOf(o), h = Math.max(0, Math.min(highOf(o, H), H - sl)); hole += o.w * h; if (sl < 5) foot += o.w; if (!seen) { if (['fenetre', 'baie'].includes(o.kind)) wins++; else if (o.kind !== 'passage') doors++; } seen = true; } }
-        return { lv: i, p: { ...r.label }, name: (n && n.name) || 'Pièce sans nom', floor: floorOf(r), paint: painted(n), sol: r.area / 1e4, plinthe: Math.max(0, per - foot) / 100, murs: Math.max(0, per * H - hole) / 1e4, doors, wins };
+          const sl = sillOf(o), h = Math.max(0, Math.min(highOf(o, H), wallH(wallOf(o)) - sl)); hole += o.w * h; if (sl < 5) foot += o.w; if (!seen) { if (['fenetre', 'baie'].includes(o.kind)) wins++; else if (o.kind !== 'passage') doors++; } seen = true; } }
+        return { lv: i, p: { ...r.label }, name: (n && n.name) || 'Pièce sans nom', floor: floorOf(r), paint: painted(n), sol: r.area / 1e4, plinthe: Math.max(0, per - foot) / 100, murs: Math.max(0, per * H - miss - hole) / 1e4, doors, wins };
       }).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
-      return { name: levels()[i].name, H, rooms, ops: ops.map(o => ({ kind: o.kind, w: Math.round(o.w), h: Math.round(highOf(o, H)) })) };
+      return { name: levels()[i].name, H, rooms, ops: ops.map(o => ({ kind: o.kind, w: Math.round(o.w), h: Math.round(Math.min(highOf(o, H), Math.max(0, wallH(wallOf(o)) - sillOf(o)) || highOf(o, H))) })) };
     });
   }
   const sum = (L, k) => L.reduce((s, x) => s + x[k], 0);

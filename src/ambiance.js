@@ -52,20 +52,27 @@ gl_FragColor=vec4(c,1.);
     const g = geo(), F = [], ops = doc.openings.filter(wallOf).map(o => ({ o, q: openingXf(o) })), inR = (p, r) => G.inside(p, r.poly) && !r.holes.some(h => G.inside(p, h));
     function face(a, b, room, extra) {
       const l = G.dist(a, b); if (l < 1) return; const d = G.dirOf(a, b), n = { x: -d.y, y: d.x }, L = [];
-      for (const { o, q } of ops) { if (Math.abs(G.cross(d, q.d)) > .02) continue; const v = { x: q.x - a.x, y: q.y - a.y }; if (Math.abs(G.dot(v, n) + q.t / 2) > 2) continue; const s = G.dot(v, d), s0 = Math.max(0, s - o.w / 2), s1 = Math.min(l, s + o.w / 2); if (s1 - s0 < 1) continue; const h0 = sillOf(o); L.push([s0, s1, h0, Math.min(H - 5, h0 + high(o))]); }
-      F.push({ a, b, l, d, n, room, ops: L.sort((x, y) => x[0] - y[0]), ...extra });
+      for (const { o, q } of ops) { if (Math.abs(G.cross(d, q.d)) > .02) continue; const v = { x: q.x - a.x, y: q.y - a.y }; if (Math.abs(G.dot(v, n) + q.t / 2) > 2) continue; const s = G.dot(v, d), s0 = Math.max(0, s - o.w / 2), s1 = Math.min(l, s + o.w / 2); if (s1 - s0 < 1) continue; const h0 = sillOf(o); const h1 = Math.min(H - 5, wallH(wallOf(o)), h0 + high(o)); if (h1 - h0 > 10) L.push([s0, s1, h0, h1]); }
+      F.push({ a, b, l, d, n, room, ops: L.sort((x, y) => x[0] - y[0]), lows: extra && extra.stub ? (extra.hw < H ? [[0, l, extra.hw]] : []) : lowSpans(a, b), ...extra });
     }
     const loop = (P, room) => { const n = P.length, D = P.map((p, i) => G.dirOf(p, P[(i + 1) % n])); P.forEach((p, i) => face(p, P[(i + 1) % n], room, { in0: G.cross(D[(i + n - 1) % n], D[i]) > .05, in1: G.cross(D[i], D[(i + 1) % n]) > .05, out: room ? null : P })); };
     for (const r of g.rooms) { loop(r.poly, r); for (const h of r.holes) loop(h, r); } for (const o of g.outlines) loop(o, null);
     for (const w of doc.walls) { // cloisons ouvertes : les deux faces et le bout
       const l = G.len(w); if (l < 1) continue; const d = G.dirOf(w.a, w.b), n = { x: -d.y, y: d.x }, at = (s, k = 0) => ({ x: w.a.x + d.x * s + n.x * k, y: w.a.y + d.y * s + n.y * k }), J = junctions(w), hp = G.half(w, 1), hm = G.half(w, -1);
-      for (let i = 1; i < J.length; i++) { const m = J[i - 1].s + J[i - 1].h, q = J[i].s - J[i].h, c = at((m + q) / 2), r = q - m > 1 && g.rooms.find(r => inR(c, r) && G.edgeDist(c, r.poly) > .5); if (!r) continue; face(at(m, hp), at(q, hp), r, { stub: 1 }); face(at(q, -hm), at(m, -hm), r, { stub: 1 }); }
-      for (const [s, p] of [[0, w.a], [l, w.b]]) if (!doc.walls.some(o => o !== w && G.project(p, o.a, o.b).d < 1)) { const r = g.rooms.find(r => inR(p, r)); if (r) s ? face(at(s, hp), at(s, -hm), r, { stub: 1 }) : face(at(s, -hm), at(s, hp), r, { stub: 1 }); }
+      for (let i = 1; i < J.length; i++) { const m = J[i - 1].s + J[i - 1].h, q = J[i].s - J[i].h, c = at((m + q) / 2), r = q - m > 1 && g.rooms.find(r => inR(c, r) && G.edgeDist(c, r.poly) > .5); if (!r) continue; face(at(m, hp), at(q, hp), r, { stub: 1, hw: wallH(w) }); face(at(q, -hm), at(m, -hm), r, { stub: 1, hw: wallH(w) }); }
+      for (const [s, p] of [[0, w.a], [l, w.b]]) if (!doc.walls.some(o => o !== w && G.project(p, o.a, o.b).d < 1)) { const r = g.rooms.find(r => inR(p, r)); if (r) s ? face(at(s, hp), at(s, -hm), r, { stub: 1, hw: wallH(w) }) : face(at(s, -hm), at(s, hp), r, { stub: 1, hw: wallH(w) }); }
     }
     return F;
   }
   // morceaux pleins d'une face : [s0, s1, bas, haut]
-  function panels(f, top) { const P = []; let s = 0; const put = (a, b, c, d) => { d = Math.min(d, top); if (b - a > .2 && d - c > .2) P.push([a, b, c, d]); }; for (const [a, b, c, d] of f.ops) { put(s, a, 0, 1e9); put(Math.max(s, a), b, 0, c); put(Math.max(s, a), b, d, 1e9); s = Math.max(s, b); } put(s, f.l, 0, 1e9); return P; }
+  function panels(f, top) {
+    const X = [...new Set([0, f.l, ...f.ops.flatMap(o => [o[0], o[1]]), ...f.lows.flatMap(o => [o[0], o[1]])])].sort((a, b) => a - b), P = [];
+    for (let i = 1; i < X.length; i++) {
+      const a = X[i - 1], b = X[i], m = (a + b) / 2; if (b - a < .05) continue; let cap = top; for (const [p, q, h] of f.lows) if (m > p && m < q) cap = Math.min(cap, h);
+      let L = [[0, cap]]; for (const [p, q, c, d] of f.ops) if (m > p && m < q) L = L.flatMap(([u, v]) => [[u, Math.min(v, c)], [Math.max(u, d), v]]).filter(([u, v]) => v - u > .2);
+      for (const [c, d] of L) { const z = P.find(o => Math.abs(o[1] - a) < .05 && Math.abs(o[2] - c) < .05 && Math.abs(o[3] - d) < .05); if (z) z[1] = b; else P.push([a, b, c, d]); }
+    } return P.filter(o => o[1] - o[0] > .2);
+  }
   const V = (f, s, h, k) => [f.a.x + f.d.x * s + f.n.x * k, h, f.a.y + f.d.y * s + f.n.y * k];
   // deux triangles tournés vers la pièce
   const tris = (o, A, B, C, D) => { o.push(...A, ...B, ...C, ...A, ...C, ...D); };
@@ -82,7 +89,7 @@ gl_FragColor=vec4(c,1.);
       if (!f.room) { if (!low) for (const [a, b, c, d] of P) if (c < .1) dark([V(f, a, 0, .8), V(f, b, 0, .8), V(f, b, Math.min(45, d), .8), V(f, a, Math.min(45, d), .8)], [.2, .2, 0, 0]); continue; }
       const z = Math.min(34, top);
       for (const [a, b, c, d] of P) { if (c < .1) dark([V(f, a, 0, .8), V(f, b, 0, .8), V(f, b, Math.min(z, d), .8), V(f, a, Math.min(z, d), .8)], [.2, .2, 0, 0]); if (walk && d > H - 1) { const e = Math.max(c, H - 38); dark([V(f, a, H, .8), V(f, b, H, .8), V(f, b, e, .8), V(f, a, e, .8)], [.2, .2, 0, 0]); } }
-      if (!f.stub) { const s0 = f.ops.length ? f.ops[0][0] : f.l, s1 = f.ops.length ? f.l - f.ops[f.ops.length - 1][1] : f.l, e0 = Math.min(30, s0, f.l / 2), e1 = Math.min(30, s1, f.l / 2); if (f.in0 && e0 > 2) dark([V(f, 0, 0, .9), V(f, 0, top, .9), V(f, e0, top, .9), V(f, e0, 0, .9)], [.17, .17, 0, 0]); if (f.in1 && e1 > 2) dark([V(f, f.l, 0, .9), V(f, f.l, top, .9), V(f, f.l - e1, top, .9), V(f, f.l - e1, 0, .9)], [.17, .17, 0, 0]); }
+      if (!f.stub) { const s0 = f.ops.length ? f.ops[0][0] : f.l, s1 = f.ops.length ? f.l - f.ops[f.ops.length - 1][1] : f.l, e0 = Math.min(30, s0, f.l / 2), e1 = Math.min(30, s1, f.l / 2); const cap = s => f.lows.reduce((t, [p, q, h]) => (s > p && s < q ? Math.min(t, h) : t), top), c0 = cap(1), c1 = cap(f.l - 1); if (f.in0 && e0 > 2) dark([V(f, 0, 0, .9), V(f, 0, c0, .9), V(f, e0, c0, .9), V(f, e0, 0, .9)], [.17, .17, 0, 0]); if (f.in1 && e1 > 2) dark([V(f, f.l, 0, .9), V(f, f.l, c1, .9), V(f, f.l - e1, c1, .9), V(f, f.l - e1, 0, .9)], [.17, .17, 0, 0]); }
     }
     for (const { w, v, u } of by.values()) { const o = mesh(p, v, wallMat(w), u); o.receiveShadow = true; o.name = 'peau'; }
     if (base.length) { const o = mesh(p, base, mod.mat.porte); o.receiveShadow = true; o.name = 'plinthe'; }

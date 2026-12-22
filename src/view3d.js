@@ -133,14 +133,17 @@ const View3D = (() => {
     const o = Roof.clean(doc.roof), { mat, box } = mod, ds = { side: T.DoubleSide }, top = mod.M(CCOL[o.cover], { map: covers[o.cover === 'claire' ? 'tuile' : o.cover], roughness: o.cover === 'zinc' ? .45 : .9, metalness: o.cover === 'zinc' ? .35 : 0, ...ds }), edge = mod.M('#f4f1ea', ds), fc = Murs.get(doc.facade), wall = mod.M(fc.m === 'peint' ? Murs.COL[fc.c][1] : { lambris: '#c79a68', brique: '#a9604a', pierre: '#b5a994', beton: '#b9bcbf' }[fc.m], ds), gable = Murs.clean(doc.facade) ? amb.wallMat(Murs.clean(doc.facade)).clone() : wall, TH = 14, all = []; gable.side = T.DoubleSide;
     LV.forEach((L, i) => {
       const above = i + 1 < LV.length ? LV[i + 1].outs : [], z = L.z + L.H, room = LV[i + 1] ? Math.min(150, LV[i + 1].H - 60) : 1e9;
-      for (const P of L.outs) {
+      for (const P of L.cov) {
         const r = Roof.roofFor(P, above, o, room); if (r.fallback) roofNote = r.fallback === 'plat' ? 'Contour en biais : toit plat à cet endroit.' : 'Contour en biais : toit à 4 pans à cet endroit.';
         if (r.flat) { flatRoof(P, above, z, edge); roofTop = Math.max(roofTop, z + 45); all.push({ r, z }); continue; }
         for (const s of r.slopes) {
           const al = { x: -s.up.y, y: s.up.x }, f = Math.hypot(1, s.h(s.up) - s.h({ x: 0, y: 0 })), A = s.poly.map(p => v3(p, z + s.h(p) + TH)), B = s.poly.map(p => v3(p, z + s.h(p))); solid(roofG, A, B, top, edge, a => [(a.x * al.x + a.z * al.y) / 200, (a.x * s.up.x + a.z * s.up.y) * f / 200]);
           for (const a of A) roofTop = Math.max(roofTop, a.y);
         }
-        for (const e of r.ends) if (e.line.length > 2) solid(roofG, e.line.map(([p, h]) => v3(p, z + h)), e.line.map(([p, h]) => v3({ x: p.x + e.in.x * 18, y: p.y + e.in.y * 18 }, z + h)), gable, wall, a => [a.x * -e.in.y + a.z * e.in.x, a.y - z]);
+        for (const e of r.ends) if (e.line.length > 2) { // face tournée vers le dehors, sinon elle se fait de l'ombre à elle-même
+          const q = e.line.map(([p, h]) => v3(p, h)), N = new T.Vector3(); for (let k = 1; k < q.length - 1; k++) N.add(q[k].clone().sub(q[0]).cross(q[k + 1].clone().sub(q[0]))); const E = N.x * e.in.x + N.z * e.in.y > 0 ? e.line.slice().reverse() : e.line;
+          solid(roofG, E.map(([p, h]) => v3(p, z + h)), E.map(([p, h]) => v3({ x: p.x + e.in.x * 18, y: p.y + e.in.y * 18 }, z + h)), gable, wall, a => [a.x * -e.in.y + a.z * e.in.x, a.y - z]);
+        }
         all.push({ r, z });
       }
     });
@@ -159,6 +162,8 @@ const View3D = (() => {
   }
   function buildLevel(i, z, holes) {
     const g = geo(), { mat, F } = mod, L = { i, z, H: doc.H || 250, name: levels()[i].name, g: new T.Group(), ceil: new T.Group(), shell: null, solids: [], blocks: [], stairs: [], rooms: [], hull: [] };
+    // un enclos entièrement bas (terrasse, balcon) n'a ni plafond ni toit
+    L.cov = g.outlines.filter(P => P.some((a, k) => { const b = P[(k + 1) % P.length], l = G.dist(a, b); return l > 1 && lowSpans(a, b).reduce((s, x) => s + (x[2] <= 130 ? x[1] - x[0] : 0), 0) < l - 45; }));
     L.outs = g.outlines; L.g.position.y = z; world.add(L.g); L.g.add(L.ceil); H = L.H;
     const inside = P => c => c.every(p => G.inside(p, P));
     for (const r of g.rooms) { const n = nameOf(r), k = floorOf(r), m = mod.M(n && n.tint !== '#ffffff' ? n.tint : '#ffffff', { map: floors[k], roughness: k === 'parquet' ? .6 : .4 }); flat(L.g, toShape(r.poly, [...r.holes, ...holes.filter(inside(r.poly))]), m, .5); }
@@ -171,7 +176,7 @@ const View3D = (() => {
       const stair = FU.all[it.type].cat === 'Escaliers' && it.type !== 'trappe'; if (stair || ['poteau', 'gaine', 'cloture', 'grillage', 'muret', 'haie', 'abri'].includes(it.type)) L.blocks.push(it); if (stair) L.stairs.push(corners(it, -1));
     }
     const cm = new T.MeshStandardMaterial({ color: '#fbfaf7', side: T.DoubleSide, emissive: '#fbfaf7', emissiveIntensity: .28 });
-    for (const o of g.outlines) { const m = flat(L.ceil, toShape(o, L.stairs.filter(inside(o))), cm, L.H); m.castShadow = true; }
+    for (const o of L.cov) { const m = flat(L.ceil, toShape(o, L.stairs.filter(inside(o))), cm, L.H); m.castShadow = true; }
     for (const w of doc.walls) wallSolids(w, L.solids);
     L.hull = [...g.polys.values()].flat().concat(doc.items.flatMap(it => corners(it)));
     g.rooms.forEach((r, k) => L.rooms.push({ name: guess(r, k), area: r.area, poly: r.poly, label: r.label, go: startIn(r, L) }));
@@ -179,7 +184,7 @@ const View3D = (() => {
   }
   const high = o => Math.min(H - 5, o.high || (o.kind === 'fenetre' ? 120 : o.kind === 'porte' || o.kind === 'double' || o.kind === 'coulissante' ? 204 : 215)), sillOf = o => (o.kind === 'fenetre' ? Math.min(H - 30, o.sill == null ? 95 : o.sill) : 0);
   const openingsOf = w => doc.openings.filter(o => o.wall === w.id).sort((a, b) => a.pos - b.pos);
-  function wallSolids(w, out) { const B = body(w), d = G.dirOf(B.a, B.b), l = G.len(w), at = s => ({ x: B.a.x + d.x * s, y: B.a.y + d.y * s }); let s = 0; for (const o of openingsOf(w)) { if (o.kind === 'fenetre') continue; const m = o.pos - o.w / 2; if (o.kind !== 'baie') { if (m > s) out.push([at(s), at(m), w.t / 2]); s = o.pos + o.w / 2; } } if (l > s) out.push([at(s), at(l), w.t / 2]); }
+  function wallSolids(w, out) { const B = body(w), d = G.dirOf(B.a, B.b), l = G.len(w), at = s => ({ x: B.a.x + d.x * s, y: B.a.y + d.y * s }); let s = 0; for (const o of openingsOf(w)) { if (o.kind === 'fenetre') continue; const m = o.pos - o.w / 2; if (o.kind !== 'baie') { if (m > s) out.push([at(s), at(m), w.t / 2, wallH(w)]); s = o.pos + o.w / 2; } } if (l > s) out.push([at(s), at(l), w.t / 2, wallH(w)]); }
   function buildWalls() {
     doors = [];
     for (const L of LV) withLevel(L.i, () => levelWalls(L));
@@ -192,12 +197,12 @@ const View3D = (() => {
     for (const w of doc.walls) {
       const Q = g.polys.get(w.id); if (!Q) continue; const d = G.dirOf(w.a, w.b), l = G.len(w), n = { x: -d.y, y: d.x };
       const cut = s => [-1, 1].map(k => ({ x: w.a.x + d.x * s + n.x * k * G.half(w, k), y: w.a.y + d.y * s + n.y * k * G.half(w, k) })), A = [Q[0], Q[1]], Z = [Q[3], Q[2]];
-      const part = (a, b, h0, h1) => { if (b - a < .1) return; const p = a <= 0 ? A : cut(a), r = b >= l ? Z : cut(b); prism(shell, [p[0], p[1], r[1], r[0]], h0, Math.min(h1, top), mat.mur, h1 >= top ? mat.coupe : mat.mur); }; let s = 0;
+      const HW = wallH(w), part = (a, b, h0, h1) => { h1 = Math.min(h1, HW); if (b - a < .1 || h1 - h0 < .1) return; const p = a <= 0 ? A : cut(a), r = b >= l ? Z : cut(b); prism(shell, [p[0], p[1], r[1], r[0]], h0, Math.min(h1, top), mat.mur, h1 >= top ? mat.coupe : mat.mur); }; let s = 0;
       for (const o of openingsOf(w)) {
-        const a = Math.max(s, o.pos - o.w / 2), b = Math.min(l, o.pos + o.w / 2), h0 = sillOf(o), h1 = Math.min(H - 5, h0 + high(o)); part(s, a, 0, H); part(a, b, 0, h0); part(a, b, h1, H); s = b;
+        const a = Math.max(s, o.pos - o.w / 2), b = Math.min(l, o.pos + o.w / 2), h0 = sillOf(o), h1 = Math.min(H - 5, HW, h0 + high(o)); if (h1 - h0 <= 10) continue; part(s, a, 0, H); part(a, b, 0, h0); part(a, b, h1, H); s = b;
         const X = openingXf(o), e = new T.Group(), W = o.w / 2, t = w.t / 2, D = Math.min(h1, top), P = mat.porte; e.position.set(X.x, 0, X.y); e.rotation.y = -Math.atan2(d.y, d.x); e.scale.set(o.fh ? -1 : 1, 1, o.fs ? -1 : 1); shell.add(e); doors.push(e);
         if (o.kind === 'passage') continue; const glass = o.kind === 'fenetre' || o.kind === 'baie', f = glass ? 4 : t + 1;
-        box(e, P, -W, -f, -W + 5, f, h0, D); box(e, P, W - 5, -f, W, f, h0, D); if (h1 <= top) box(e, P, -W + 5, -f, W - 5, f, h1 - 5, h1);
+        box(e, P, -W, -f, -W + 5, f, h0, D); box(e, P, W - 5, -f, W, f, h0, D); if (h1 <= top && (h1 < HW || glass)) box(e, P, -W + 5, -f, W - 5, f, h1 - 5, h1);
         if (glass) { if (h0) box(e, P, -W + 5, -f, W - 5, f, h0, Math.min(h0 + 5, top)); box(e, mat.verre, -W + 5, -.5, W - 5, .5, h0 + (h0 ? 5 : 0), Math.min(h1 - 5, top)); if (o.w > 80) box(e, P, -3, -f, 3, f, h0, D); continue; }
         const side = k => inRoom({ x: X.x + n.x * k * (t + 12), y: X.y + n.y * k * (t + 12) }), ext = g.rooms.length && side(1) !== side(-1), m = ext ? mat.entree : P, E = Math.min(h1 - 4, top), knob = (x, y) => { if (E > 108) for (const k of [-4, 4]) cyl(e, mat.metal, x + (o.kind === 'coulissante' ? 0 : k), y + (o.kind === 'coulissante' ? k * .8 : 0), 2, 98, 104); };
         if (o.kind === 'porte') { box(e, m, -W, t, -W + 4, t + o.w - 1, 1, E); knob(-W + 2, t + o.w - 9); }
@@ -206,14 +211,14 @@ const View3D = (() => {
       }
       part(s, l, 0, H);
     }
-    for (const Q of g.fills) prism(shell, Q, 0, top, mat.mur, mat.coupe);
+    for (const Q of g.fills) { const z = Math.max(...Q.ws.map(wallH)); prism(shell, Q, 0, Math.min(z, top), mat.mur, z >= top ? mat.coupe : mat.mur); }
     shell.traverse(m => { if (m.material === mat.verre) m.castShadow = false; }); // le soleil passe par les vitres
     const kinds = new Map(g.rooms.map(r => [r, floorOf(r)])); amb.dress(shell, { H, top, walk: mode === 'walk' && show.ceil, low: L.i ? SLAB : 0, F: amb.faces(H, high, sillOf), facade: Murs.clean(doc.facade), plinth: r => kinds.get(r) !== 'beton' });
   }
   /* ---------- Pièces : étiquettes et point de départ de la visite ---------- */
   const inItem = (p, i, m) => { const a = -i.rot * Math.PI / 180, x = p.x - i.x, y = p.y - i.y; return Math.abs(x * Math.cos(a) - y * Math.sin(a)) < i.w / 2 + m && Math.abs(x * Math.sin(a) + y * Math.cos(a)) < i.h / 2 + m; };
   // depuis p, la direction qui voit le plus loin dans la pièce (vers son centre de préférence)
-  const seen = (p, q, L) => !L.solids.some(([a, b, h]) => { const d = G.dirOf(p, q), X = G.lineX(p, d, a, G.dirOf(a, b)); if (!X) return false; const s = (X.x - p.x) * d.x + (X.y - p.y) * d.y; return s > 0 && s < G.dist(p, q) - 2 && G.project(X, a, b).d < h + 2; });
+  const seen = (p, q, L) => !L.solids.some(([a, b, h, z]) => { if (z < 130) return false; const d = G.dirOf(p, q), X = G.lineX(p, d, a, G.dirOf(a, b)); if (!X) return false; const s = (X.x - p.x) * d.x + (X.y - p.y) * d.y; return s > 0 && s < G.dist(p, q) - 2 && G.project(X, a, b).d < h + 2; });
   function sight(p, r, L) {
     let best = { d: -1, t: r.label }; for (let k = 0; k < 24; k++) { const a = k / 24 * 2 * Math.PI, dir = { x: Math.cos(a), y: Math.sin(a) }; let lo = 0, hi = 3000; for (let i = 0; i < 16; i++) { const m = (lo + hi) / 2, q = { x: p.x + dir.x * m, y: p.y + dir.y * m }; if (G.inside(q, r.poly) && seen(p, q, L)) lo = m; else hi = m; } const c = G.dot(dir, G.dirOf(p, r.label)), d = lo * (1 + .35 * c); if (d > best.d) best = { d, t: { x: p.x + dir.x * lo, y: p.y + dir.y * lo } }; }
     return best;
@@ -278,7 +283,7 @@ const View3D = (() => {
   }
   function roofUI() {
     const r = Roof.clean(doc.roof), sel1 = (k, t, O, v) => `<label>${t}<select data-g="${k}">${Object.entries(O).map(([a, b]) => `<option value="${a}"${a === v ? ' selected' : ''}>${b}</option>`).join('')}</select></label>`, rng = (k, t, a, b, s, u) => `<label>${t}<span><input type="range" data-g="${k}" min="${a}" max="${b}" step="${s}" value="${r[k]}"><output data-u="${u}">${r[k]}${u}</output></span></label>`, pans = r.type !== 'aucun' && r.type !== 'plat';
-    q('#v3g').innerHTML = sel1('type', 'Toit', Roof.TYPES, r.type) + (pans ? rng('pitch', 'Pente', 5, 60, 1, '°') + rng('over', 'Débord', 0, 100, 5, ' cm') + (r.type === 'p4' ? '' : sel1('dir', 'Faîtage', { auto: 'Automatique', x: 'Horizontal sur le plan', y: 'Vertical sur le plan' }, r.dir)) + sel1('cover', 'Couverture', Roof.COVERS, r.cover) : '') + (roofNote && pans ? `<p>${roofNote}</p>` : '') + sel1('site', 'Terrain', Roof.GROUNDS, doc.site || 'neutre') + '<p>Clôtures, allées, piscine ou arbres : dans le plan, catégorie Extérieur.</p>';
+    q('#v3g').innerHTML = sel1('type', 'Toit', Roof.TYPES, r.type) + (pans ? rng('pitch', 'Pente', 5, 60, 1, '°') + rng('over', 'Débord', 0, 100, 5, ' cm') + (r.type === 'p4' ? '' : r.type === 'p1' ? sel1('low', 'Côté le plus bas', Roof.SIDES, r.low) : sel1('dir', 'Faîtage', { auto: 'Automatique', x: 'Horizontal sur le plan', y: 'Vertical sur le plan' }, r.dir)) + sel1('cover', 'Couverture', Roof.COVERS, r.cover) : '') + (roofNote && pans ? `<p>${roofNote}</p>` : '') + sel1('site', 'Terrain', Roof.GROUNDS, doc.site || 'neutre') + '<p>Clôtures, allées, piscine ou arbres : dans le plan, catégorie Extérieur.</p>';
   }
   const inView = P => { P.style.left = '0px'; const r = P.getBoundingClientRect(), k = Math.max(8 - r.left, Math.min(0, innerWidth - 8 - r.right)); P.style.left = k + 'px'; }; // menu entier dans l'écran
   function events() {

@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = '1.14.0';
+const APP_VERSION = '1.15.0';
 const G = window.Geo, FU = window.Furniture;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -45,7 +45,7 @@ function sanLevel(o, num, pt, arr, tint) {
   const d = {}; if (o.H) d.H = Math.max(180, Math.min(1000, num(o.H, 250)));
   const ids = new Map(), id = old => { const k = nid(); ids.set(old, k); return k; };
   o = { ...o, walls: arr(o.walls) };
-  d.walls = o.walls.map(w => ({ id: id(w.id), a: pt(w.a), b: pt(w.b), t: Math.max(1, num(w.t, 20)), off: Math.max(-200, Math.min(200, num(w.off))), al: Math.sign(num(w.al)) }));
+  d.walls = o.walls.map(w => ({ id: id(w.id), a: pt(w.a), b: pt(w.b), t: Math.max(1, num(w.t, 20)), off: Math.max(-200, Math.min(200, num(w.off))), al: Math.sign(num(w.al)), ...(num(w.h) > 0 ? { h: Math.max(10, Math.min(1000, num(w.h))) } : {}) }));
   d.openings = arr(o.openings).filter(x => OPEN[x.kind] && ids.has(x.wall)).map(x => ({ id: nid(), kind: x.kind, wall: ids.get(x.wall), pos: num(x.pos), w: Math.max(10, num(x.w, 80)), fh: !!x.fh, fs: !!x.fs, ...(x.high ? { high: Math.max(20, Math.min(900, num(x.high, 200))) } : {}), ...(x.sill != null && x.kind === 'fenetre' ? { sill: Math.max(0, Math.min(800, num(x.sill, 95))) } : {}) }));
   d.items = arr(o.items).filter(x => Object.hasOwn(FU.all, x.type)).map(x => ({ id: nid(), type: x.type, x: num(x.x), y: num(x.y), w: Math.max(5, num(x.w, 50)), h: Math.max(5, num(x.h, 50)), rot: num(x.rot), flip: !!x.flip, label: String(x.label || '').slice(0, 60), ...(Couleurs.clean(x.col, x.type) ? { col: Couleurs.clean(x.col, x.type) } : {}) }));
   d.dims = arr(o.dims).map(x => ({ id: nid(), a: pt(x.a), b: pt(x.b) }));
@@ -131,7 +131,7 @@ function loadDoc(d, path, isDirty) {
 
 /* ---------- Dessin SVG ---------- */
 const CSS = `
-.w{fill:#1b2636;stroke:#1b2636;stroke-width:.7;stroke-linejoin:round}.rm{stroke:none}.th{fill:none;stroke:#2c394c;stroke-width:1.6}.op{fill:#fff;stroke:#2c394c;stroke-width:1.6}
+.w{fill:#1b2636;stroke:#1b2636;stroke-width:.7;stroke-linejoin:round}.rm{stroke:none}.w.wlo{fill:#fff;stroke-width:1.6}.th{fill:none;stroke:#2c394c;stroke-width:1.6}.op{fill:#fff;stroke:#2c394c;stroke-width:1.6}
 ${FU.CSS}
 .hit,.it .hit{fill:transparent;stroke:none}.dm{stroke:#68758b;stroke-width:1.1;fill:none}
 text{font-family:'Segoe UI',Arial,sans-serif;text-anchor:middle;dominant-baseline:central;font-variant-numeric:tabular-nums}
@@ -231,8 +231,8 @@ function planSVG(o) {
   if (S.shadow) s += `<g class="shd" pointer-events="none" opacity=".2" transform="translate(3 4)">${doc.items.filter(i => !FU.all[i.type].low).map(i => `<g transform="translate(${n1(i.x)} ${n1(i.y)}) rotate(${n1(i.rot)})${i.flip ? ' scale(-1 1)' : ''}">${FU.all[i.type].draw(i.w, i.h)}</g>`).join('')}</g>`;
   for (const i of doc.items) if (!FU.all[i.type].low) s += itemSVG(i);
   if (S.edge) { const e = [...doc.walls.filter(w => g.polys.has(w.id)).map(w => g.polys.get(w.id)), ...g.fills]; s += `<path pointer-events="none" fill="${S.edge}" stroke="${S.edge}" stroke-width="4" stroke-miterlimit="1.5" d="${e.map(q => path(q)).join('')}"/>`; }
-  for (const w of doc.walls) if (g.polys.has(w.id)) s += `<path class="w" data-k="walls" data-id="${w.id}" d="${path(g.polys.get(w.id))}"/>`;
-  for (const f of g.fills) s += `<path class="w" pointer-events="none" d="${path(f)}"/>`;
+  for (const lo of [true, false]) for (const w of doc.walls) if (g.polys.has(w.id) && isLow(w) === lo) s += `<path class="w${lo ? ' wlo' : ''}" data-k="walls" data-id="${w.id}" d="${path(g.polys.get(w.id))}"/>`;
+  for (const f of g.fills) s += `<path class="w${f.ws.every(isLow) ? ' wlo' : ''}" pointer-events="none" d="${path(f)}"/>`;
   for (const x of doc.openings) if (wallOf(x)) s += openingSVG(x);
   if (o.dims) {
     s += '<g pointer-events="none">';
@@ -405,6 +405,25 @@ function addRoom(a, b) {
   c.forEach((p, i) => addWall(p, c[(i + 1) % 4])); return true;
 }
 // Rattache les ouvertures aux morceaux restants d'un mur découpé
+/* Hauteur d'un mur : celle du niveau, sauf s'il a la sienne (muret, garde-corps, cloison basse) */
+const roomH = () => doc.H || 250, wallH = w => Math.min(roomH(), w.h || 1e9), isLow = w => wallH(w) <= 130; // plus bas que le plan de coupe : dessiné en clair
+// le long de la face a→b (pièce ou dehors), portions portées par un mur moins haut que le niveau : [s0, s1, hauteur]
+function lowSpans(a, b) {
+  const l = G.dist(a, b), d = G.dirOf(a, b), n = { x: -d.y, y: d.x }, R = []; if (l < 1) return R;
+  for (const w of doc.walls) { if (wallH(w) >= roomH() || G.len(w) < 1) continue; const e = G.dirOf(w.a, w.b); if (Math.abs(G.cross(d, e)) > .02) continue;
+    const back = G.dot(d, e) < 0 ? -1 : 1, f = p => ({ s: G.dot({ x: p.x - a.x, y: p.y - a.y }, d), k: G.dot({ x: p.x - a.x, y: p.y - a.y }, n) }), A = f(w.a), B = f(w.b); if (Math.abs((A.k + B.k) / 2 + G.half(w, back)) > 2) continue;
+    const s0 = Math.max(0, Math.min(A.s, B.s)), s1 = Math.min(l, Math.max(A.s, B.s)); if (s1 - s0 > .5) R.push([s0, s1, wallH(w)]); }
+  return R;
+}
+// coupe un mur à chaque croisement, pour régler chaque pan à part
+function splitWall(w) {
+  const l = G.len(w), J = junctions(w).map(j => j.s).filter((s, i, L) => !i || s - L[i - 1] > 1); if (J.length < 3) return;
+  const at = s => ({ x: G.r1(w.a.x + (w.b.x - w.a.x) * s / l), y: G.r1(w.a.y + (w.b.y - w.a.y) * s / l) }), P = J.slice(1).map((n, i) => ({ q: { ...w, id: nid(), a: at(J[i]), b: at(n) }, from: J[i], to: n }));
+  doc.walls = doc.walls.flatMap(x => (x === w ? P.map(k => k.q) : [x])); reassign(new Map([[w.id, P]])); sel = null; commit(); toast('Mur séparé en ' + P.length + ' pans : touche celui à régler');
+}
+const heightUI = L => { const v = new Set(L.map(w => (w.h && w.h < roomH() ? w.h : 0))), one = v.size === 1 ? [...v][0] : ''; return '<p class="l">Hauteur</p>' + seg('wh', [[0, 'Plafond'], [90, '90 cm'], [110, '110 cm'], [200, '2 m']], one) + fld('Autre hauteur', 'wh', one === '' ? '' : cmv(one || roomH())); };
+function setHeights(L, v) { for (const w of L) if (v > 0 && v < roomH()) w.h = Math.max(10, G.r1(v)); else delete w.h; commit(); }
+const pickedWalls = () => (Multi.isOn() ? sel.list.filter(x => x.k === 'walls').map(x => doc.walls.find(w => w.id === x.id)).filter(Boolean) : sel && sel.k === 'walls' ? [selObj()] : []);
 function reassign(moved) {
   let lost = 0;
   doc.openings = doc.openings.filter(o => {
@@ -861,7 +880,7 @@ function panel() {
     h = `<h2>Pièce</h2><p class="big">${m2(r.area)}</p><label class="f"><span>Nom</span><span class="i"><input data-f="name" value="${esc(n.name)}" placeholder="Sans nom"></span></label><div class="chips">${ROOM_NAMES.map(x => `<button data-name="${x}">${x}</button>`).join('')}</div>` +
       (q ? fld('Largeur intérieure', 'rw', cmv(G.dist(q.W.p, q.W.q))) + fld('Profondeur intérieure', 'rh', cmv(G.dist(q.H.p, q.H.q))) : '') +
       btn('cut', 'Retirer un angle') + Multi.roomHTML() + `<p class="l">Couleur du sol</p><div class="tints">${TINTS.map((c, i) => `<button data-tint="${c}" style="background:${c}" aria-label="Couleur ${i + 1}" aria-pressed="${c === n.tint}"></button>`).join('')}</div><p class="l">Matière du sol (3D et style coloré)</p>` + seg('sol', [['', 'Auto'], ['parquet', 'Parquet'], ['carrelage', 'Carrelage'], ['pierre', 'Pierre'], ['beton', 'Béton']], n.sol || '') + '<p class="l">Murs (3D)</p>' + Murs.html(n.mur);
-  } else if (o && sel.k === 'walls') h = `<h2>Mur</h2>${fld('Longueur (à l’axe)', 'len', cmv(G.len(o)))}${thick(o.t)}${fld('Autre épaisseur', 'wt', cmv(o.t))}${alignUI(o)}<div class="row">${btn('gomme', 'Retirer un pan')}</div>${btn('del', 'Supprimer tout le mur', 'red')}`;
+  } else if (o && sel.k === 'walls') h = `<h2>Mur</h2>${fld('Longueur (à l’axe)', 'len', cmv(G.len(o)))}${thick(o.t)}${fld('Autre épaisseur', 'wt', cmv(o.t))}${heightUI([o])}${alignUI(o)}<div class="row">${btn('gomme', 'Retirer un pan')}${junctions(o).length > 2 ? btn('wsplit', 'Séparer les pans') : ''}</div>${btn('del', 'Supprimer tout le mur', 'red')}`;
   else if (o && sel.k === 'openings') {
     const e = wallEnds(wallOf(o)), D = !['fenetre', 'baie'].includes(o.kind);
     h = `<h2>${OPEN[o.kind].name}</h2>` + seg('okind', Object.entries(OPEN).filter(([k]) => ['fenetre', 'baie'].includes(k) !== D).map(([k, v]) => [k, v.name]), o.kind) + fld('Largeur', 'ow', cmv(o.w)) + fld('Distance au coin', 'opos', cmv(o.pos - o.w / 2 - e.s)) + fld('Hauteur (3D)', 'ohigh', cmv(o.high || (o.kind === 'fenetre' ? 120 : ['baie', 'passage'].includes(o.kind) ? 215 : 204))) + (o.kind === 'fenetre' ? fld('Allège (3D)', 'osill', cmv(o.sill == null ? 95 : o.sill)) : '') + `<div class="row">${btn('center', 'Centrer')}${o.kind === 'fenetre' || o.kind === 'passage' ? '' : btn('fh', 'Inverser côté') + btn('fs', 'Inverser sens')}</div>${btn('del', 'Supprimer', 'red')}`;
@@ -887,6 +906,7 @@ $('#panel').addEventListener('change', e => {
   if (f === 'opos' && o && v >= 0) { o.pos = wallEnds(wallOf(o)).s + v + o.w / 2; clampOpen(o); commit(); return; }
   if (f === 'osill' && o && v >= 0 && v <= 800) { o.sill = v; commit(); return; }
   if (!ok) { toast('Valeur en centimètres attendue'); panel(); return; }
+  if (f === 'wh') { const h = v < 10 ? v * 100 : v; if (h < 10) { toast('Au moins 10 cm'); panel(); } else setHeights(pickedWalls(), h); return; }
   if (f === 'wallT') { wallT = Math.min(100, v); panel(); return; }
   if (f === 'rw' && r) setRoomSide(r, 'W', v); if (f === 'rh' && r) setRoomSide(r, 'H', v);
   if (o) { if (f === 'len') setWallLength(o, v); if (f === 'wt') o.t = Math.min(100, v); if (f === 'ow') { o.w = v; clampOpen(o); } if (f === 'ohigh') o.high = Math.max(20, Math.min(900, v)); if (f === 'w' || f === 'h' || f === 's') o[f] = v; }
@@ -903,6 +923,7 @@ $('#panel').addEventListener('click', e => {
   if (d.cat) { libCat = d.cat; libQ = ''; panel(); }
   if (d.name && r) setName(r, { name: d.name }); if (d.tint && r) setName(r, { tint: d.tint });
   if (d.set === 't') { if (o && sel.k === 'walls') { o.t = +d.v; commit(); } else { wallT = +d.v; panel(); } }
+  if (d.set === 'wh') setHeights(pickedWalls(), +d.v); if (d.a === 'wsplit' && o) { splitWall(o); return; }
   if (d.set === 'al' && o) { setAlign(o, +d.v); commit(); }
   if ((d.wm || d.wc) && r) setName(r, { mur: Murs.change((nameOf(r) || {}).mur, d) });
   if (d.set === 'sol' && r) setName(r, { sol: d.v || undefined });
