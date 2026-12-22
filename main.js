@@ -16,6 +16,7 @@ if (!app.requestSingleInstanceLock()) {
     if (win.isMinimized()) win.restore();
     win.focus();
     const f = argFile(argv);
+    if (f) remember(path.resolve(f));
     if (f) win.webContents.send('open-external', { path: f, data: fs.readFileSync(f, 'utf8') });
   });
   app.whenReady().then(createWindow);
@@ -37,18 +38,33 @@ function createWindow() {
   win.on('closed', () => { win = null; });
 }
 
+/* Plans récents : liste gardée par l'appli, affichée à l'accueil */
+const recFile = () => path.join(app.getPath('userData'), 'recents.json');
+function recents() { try { const l = JSON.parse(fs.readFileSync(recFile(), 'utf8')); return Array.isArray(l) ? l.filter(isPlan) : []; } catch (e) { return []; } }
+function setRecents(l) { try { fs.writeFileSync(recFile(), JSON.stringify(l.slice(0, 30))); } catch (e) { /* liste facultative */ } }
+const remember = p => setRecents([p, ...recents().filter(x => x !== p)]);
+
 async function guarded(fn) {
   try { return await fn(); } catch (e) { return { error: e.message }; }
 }
 
 ipcMain.handle('initial-file', () => guarded(() => {
   const f = argFile(process.argv);
+  if (f) remember(path.resolve(f));
   return f ? { path: f, data: fs.readFileSync(f, 'utf8') } : null;
 }));
+
+ipcMain.handle('recents', () => guarded(() => {
+  const out = [];
+  for (const p of recents()) { try { const s = fs.statSync(p); if (s.size < 2e7) out.push({ path: p, time: s.mtimeMs, data: fs.readFileSync(p, 'utf8') }); } catch (e) { /* fichier déplacé ou effacé */ } }
+  return out;
+}));
+ipcMain.handle('forget', (_e, p) => setRecents(recents().filter(x => x !== p)));
 
 ipcMain.handle('open', () => guarded(async () => {
   const r = await dialog.showOpenDialog(win, { title: 'Ouvrir un plan', filters: [{ name: 'Plan Koalaplan', extensions: [EXT] }], properties: ['openFile'] });
   if (r.canceled) return null;
+  if (isPlan(r.filePaths[0])) remember(r.filePaths[0]);
   return { path: r.filePaths[0], data: fs.readFileSync(r.filePaths[0], 'utf8') };
 }));
 
@@ -61,6 +77,7 @@ ipcMain.handle('save', (_e, { path: p, name, data }) => guarded(async () => {
   // écriture via un fichier temporaire : un plan existant n'est jamais à moitié écrasé
   fs.writeFileSync(p + '.tmp', data, 'utf8');
   fs.renameSync(p + '.tmp', p);
+  remember(p);
   return { path: p };
 }));
 

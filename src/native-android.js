@@ -23,23 +23,16 @@
       const end = v => { d.remove(); done(v); }; d.addEventListener('cancel', () => end(null)); d.addEventListener('click', e => { if (e.target === d) end(null); }); setup(d, end);
     });
   }
-  function library() {
-    const draw = () => { const L = J(K.list()) || []; return L.length ? L.map(p => `<li><button class="o" data-n="${esc(p.name)}">${esc(p.name.replace(/\.koaplan$/i, ''))}<small>${new Date(p.time).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' })}</small></button><button class="x" data-x="${esc(p.name)}" aria-label="Supprimer ${esc(p.name)}">✕</button></li>`).join('') : '<li class="e">Aucun plan enregistré pour l’instant.</li>'; };
-    return dialog(`<h2>Mes plans</h2><ul>${draw()}</ul><div class="r"><button data-a="imp">Importer un fichier</button><button data-a="no">Annuler</button></div><input type="file" accept=".koaplan,application/json,application/octet-stream,text/plain" hidden>`, (d, end) => {
-      const inp = d.querySelector('input');
-      d.addEventListener('click', async e => {
-        const o = e.target.closest('[data-n]'), x = e.target.closest('[data-x]'), a = e.target.closest('[data-a]');
-        if (o) end({ path: o.dataset.n, data: K.read(o.dataset.n) });
-        if (x && await dialog(`<h2>Supprimer ce plan ?</h2><p>${esc(x.dataset.x.replace(/\.koaplan$/i, ''))} sera effacé de ce téléphone.</p><div class="r"><button data-a="no">Annuler</button><button class="y" data-a="ok">Supprimer</button></div>`, (q, fin) => q.addEventListener('click', e2 => { const b = e2.target.closest('[data-a]'); if (b) fin(b.dataset.a === 'ok'); }))) { K.remove(x.dataset.x); d.querySelector('ul').innerHTML = draw(); }
-        if (a && a.dataset.a === 'no') end(null); if (a && a.dataset.a === 'imp') inp.click();
-      });
-      inp.addEventListener('change', async () => { const f = inp.files[0]; if (!f) return; end({ path: uniq(f.name.replace(/\.[^.]*$/, '')), data: await f.text() }); });
-    });
+  // choisir un fichier du téléphone ; annuler rend null
+  function pickFile() {
+    return new Promise(done => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.koaplan,application/json,application/octet-stream,text/plain'; i.hidden = true; i.id = 'kpfile'; document.body.append(i); const end = v => { i.remove(); done(v); };
+      i.addEventListener('cancel', () => end(null)); i.addEventListener('change', async () => { const f = i.files[0]; end(f ? { path: uniq(f.name.replace(/\.[^.]*$/, '')), data: await f.text() } : null); }); i.click(); });
   }
   window.native = {
     platform: 'android', setTitle() {},
     async initialFile() { const f = J(K.initialFile()); return f && { path: uniq(String(f.path || 'Plan').replace(/\.[^.]*$/, '')), data: f.data }; },
-    open: library,
+    open: pickFile,
+    async recents() { return (J(K.list()) || []).slice(0, 40).map(p => ({ path: p.name, time: p.time, data: K.read(p.name) })); }, async forget(n) { K.remove(n); },
     async save({ path, name, data }) { const n = path && K.exists(path) ? path : uniq(name), e = K.write(n, data); return e ? { error: e } : { path: n }; },
     confirmUnsaved: () => dialog('<h2>Plan modifié</h2><p>Enregistrer les modifications du plan en cours ?</p><div class="r"><button data-a="cancel">Annuler</button><button data-a="discard">Ne pas enregistrer</button><button class="y" data-a="save">Enregistrer</button></div>', (d, end) => d.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) end(b.dataset.a); })).then(v => v || 'cancel'),
     async exportPng({ name, bytes }) { const e = K.exportFile(safe(name) + '.png', b64(bytes), 'image/png'); return e ? { error: e } : { msg: 'Image enregistrée dans Téléchargements › Koalaplan' }; },

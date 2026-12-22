@@ -211,9 +211,9 @@
   const all = {};
   for (const [cat, items] of Object.entries(CATS)) for (const [k, v] of Object.entries(items)) all[k] = { name: v[0], w: v[1], h: v[2], draw: v[3], cat, free: !!(v[4] && v[4].free), low: !!(v[4] && v[4].low), pad: (v[4] && v[4].pad) || 5 };
   const CSS = `.it{fill:#fff;stroke:#55627a;stroke-width:1.4;stroke-linejoin:round;stroke-linecap:round}
-.it .fb{fill:#dbe4f0;stroke:#5d6f8c}.it .fb2{fill:#c0cee1;stroke:#5d6f8c}.it .wd{fill:#efe0c8;stroke:#94784f}.it .wd2{fill:#d9bf97;stroke:#94784f}.it .ce{fill:#fff;stroke:#7b8799}.it .wa{fill:#dceffa;stroke:#83a5bd}.it .gl{fill:#cfe4f1;stroke:#6f8fa6}
+.it .fb{fill:var(--fb,#dbe4f0);stroke:var(--fs,#5d6f8c)}.it .fb2{fill:var(--fb2,#c0cee1);stroke:var(--fs,#5d6f8c)}.it .wd{fill:var(--wd,#efe0c8);stroke:var(--ws,#94784f)}.it .wd2{fill:var(--wd2,#d9bf97);stroke:var(--ws,#94784f)}.it .ce{fill:#fff;stroke:#7b8799}.it .wa{fill:#dceffa;stroke:#83a5bd}.it .gl{fill:#cfe4f1;stroke:#6f8fa6}
 .it .mt{fill:#eceff3;stroke:#717d90}.it .mt2{fill:#cdd4de;stroke:#717d90}.it .dk{fill:#33405a;stroke:#232d42}.it .bk{fill:#4a556b;stroke:#2a3347}.it .li{fill:#faf7f1;stroke:#8d8574}.it .st{fill:#e9e7e3;stroke:#7d7a74}.it .sl{fill:#1b2636;stroke:#1b2636}
-.it .gr{fill:#d3e7c9;stroke:#6d9660}.it .gr2{fill:#b4d4a6;stroke:#6d9660}.it .ye{fill:#ffe08a;stroke:#b08a2a}.it .rd{fill:#e8797b;stroke:#a33a3d}.it .rs{fill:#efd0c8;stroke:#a97a6d}
+.it .gr{fill:#d3e7c9;stroke:#6d9660}.it .gr2{fill:#b4d4a6;stroke:#6d9660}.it .ye{fill:#ffe08a;stroke:#b08a2a}.it .rd{fill:#e8797b;stroke:#a33a3d}.it .rs{fill:var(--rs,#efd0c8);stroke:var(--rss,#a97a6d)}
 .it .ln{fill:none;stroke-width:.8;stroke-opacity:.65}.it .lw{fill:none;stroke:#aab5ca;stroke-width:.9}.it .vn{fill:none;stroke:#94784f;stroke-width:.6;stroke-opacity:.4}.it .th1{fill:none;stroke-width:1.1}.it .ar{fill:none;stroke:#33405a;stroke-width:1.4}.it .fr{fill:none;stroke:#5a6478;stroke-width:2.6}.it .ds{fill:none;stroke:#55627a;stroke-width:1.2;stroke-dasharray:6 4}`;
   window.Furniture = { all, cats: Object.keys(CATS), CSS };
 })();

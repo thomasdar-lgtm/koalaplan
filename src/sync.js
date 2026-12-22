@@ -22,8 +22,6 @@ const Sync = (() => {
       const end = v => { d.remove(); done(v); }; d.addEventListener('cancel', () => end(null)); d.addEventListener('click', e => { if (e.target === d) end(null); }); setup(d, end);
     });
   }
-  const confirmBox = (t, p, yes) => dialog(`<h2>${t}</h2><p>${p}</p><div class="r"><button data-a="no">Annuler</button><button class="y" data-a="ok">${yes}</button></div>`, (d, end) => d.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) end(b.dataset.a === 'ok'); }));
-  const when = t => new Date(t).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
   const words = e => { const c = (e && e.code) || ''; return /invalid-credential|wrong-password|user-not-found|invalid-email/.test(c) ? 'E-mail ou mot de passe incorrect' : /network/.test(c) ? 'Pas de connexion internet' : /too-many/.test(c) ? 'Trop d’essais, réessaie dans quelques minutes' : /permission/.test(c) ? 'Accès refusé par Firebase (règles de la base)' : 'Erreur : ' + (c || (e && e.message) || 'inconnue'); };
 
   function init() {
@@ -46,7 +44,7 @@ const Sync = (() => {
       pending = snap.metadata.hasPendingWrites;
       plans = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => !p.deleted && typeof p.data === 'string').sort((a, b) => b.updated - a.updated);
       for (const c of snap.docChanges()) if (c.type !== 'removed' && c.doc.id === doc.id && !c.doc.metadata.hasPendingWrites) remote(c.doc.data());
-      badge(); refreshList();
+      badge(); Accueil.plansChanged();
     }, e => { console.warn(e); toast('Synchro : ' + words(e)); badge(true); });
   }
   // le plan ouvert a été modifié sur un autre appareil
@@ -82,22 +80,7 @@ const Sync = (() => {
       f.onsubmit = async e => { e.preventDefault(); er.textContent = 'Connexion…'; try { await FB.signInWithEmailAndPassword(auth, f.m.value.trim(), f.p.value); end(); toast('Connecté : enregistre un plan pour le synchroniser'); } catch (x) { er.textContent = words(x); } };
     });
   }
-  /* ---------- Mes plans ---------- */
-  let listEl = null;
-  function rows() { return plans.length ? plans.map(p => `<li><button class="o" data-id="${esc(p.id)}">${esc(p.name || 'Plan')}${p.id === doc.id ? ' <small style="display:inline;color:#ffcb05">· ouvert</small>' : ''}<small>${when(p.updated)} · ${p.device === 'android' ? 'téléphone' : 'PC'}</small></button><button class="x" data-x="${esc(p.id)}" aria-label="Supprimer ${esc(p.name || 'Plan')}">✕</button></li>`).join('') : '<li class="e">Aucun plan synchronisé pour l’instant. Enregistre un plan pour le retrouver ici.</li>'; }
-  function refreshList() { if (listEl && listEl.isConnected) listEl.innerHTML = rows(); }
-  function library() {
-    const local = window.native && native.platform === 'android' ? 'Plans du téléphone' : 'Ouvrir un fichier';
-    return dialog(`<h2>Mes plans</h2><ul>${rows()}</ul><div class="r"><button data-a="file">${local}</button><button data-a="no">Annuler</button></div>`, (d, end) => {
-      listEl = d.querySelector('ul');
-      d.addEventListener('click', async e => {
-        const o = e.target.closest('[data-id]'), x = e.target.closest('[data-x]'), a = e.target.closest('[data-a]');
-        if (o) { const p = plans.find(z => z.id === o.dataset.id); if (p) end({ cloud: p }); }
-        if (x) { const p = plans.find(z => z.id === x.dataset.x); if (p && await confirmBox('Supprimer ce plan ?', `${esc(p.name || 'Plan')} sera effacé de tous tes appareils.`, 'Supprimer')) { FB.setDoc(FB.doc(db, 'plans', p.id), { deleted: true, updated: Date.now() }).catch(err => toast('Suppression impossible : ' + words(err))); if (p.id === doc.id) { doc.cloud = false; lastSnap = JSON.stringify(doc); autosave(); } } }
-        if (a) end(a.dataset.a === 'file' ? { file: true } : null);
-      });
-    });
-  }
+  const remove = id => FB.setDoc(FB.doc(db, 'plans', id), { deleted: true, updated: Date.now() }).catch(err => toast('Suppression impossible : ' + words(err)));
   function opened(p) { seen = p.updated || 0; sent = JSON.stringify({ app: 'koalaplan', ...doc }); }
-  return { init, account, library, push, changed, opened, get on() { return !!user; }, get plans() { return plans; }, get pending() { return pending; } };
+  return { init, account, remove, push, changed, opened, get on() { return !!user; }, get plans() { return plans; }, get pending() { return pending; } };
 })();

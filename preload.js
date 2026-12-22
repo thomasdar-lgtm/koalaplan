@@ -2,6 +2,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('native', {
   initialFile: () => ipcRenderer.invoke('initial-file'),
+  recents: () => ipcRenderer.invoke('recents'),
+  forget: p => ipcRenderer.invoke('forget', p),
   open: () => ipcRenderer.invoke('open'),
   save: a => ipcRenderer.invoke('save', a),
   confirmUnsaved: () => ipcRenderer.invoke('confirm-unsaved'),

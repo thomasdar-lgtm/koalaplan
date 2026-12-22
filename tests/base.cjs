@@ -51,7 +51,7 @@ const T=fs.mkdtempSync(path.join(os.tmpdir(),'kp-')),SHOT=process.env.SHOTS||T;f
  const before=await ev('JSON.stringify([doc.walls.length,doc.items.length,geo().rooms.map(r=>r.area)])');
  await p.keyboard.press('Control+s');await p.waitForTimeout(300);ok('enregistrer',!(await ev('dirty')));
  await p.click('#new');await p.waitForTimeout(200);ok('nouveau',await ev('doc.walls.length')==0);
- await p.click('#open');await p.waitForTimeout(300);ok('rouvrir identique',await ev('JSON.stringify([doc.walls.length,doc.items.length,geo().rooms.map(r=>r.area)])')==before);
+ await p.click('#open');await p.click('.home [data-h=file]');await p.waitForTimeout(500);ok('accueil refermé',await p.locator('.home').count()===0);ok('rouvrir identique',await ev('JSON.stringify([doc.walls.length,doc.items.length,geo().rooms.map(r=>r.area)])')==before);
  await p.click('#new');await p.waitForTimeout(200);await p.click('#ex');await p.waitForTimeout(300);await p.screenshot({path:path.join(SHOT,'s3.png')});console.log(JSON.stringify(await areas()));
  await p.click('#export');await p.click('#pdf4');await p.waitForTimeout(2500);await p.click('#export');await p.click('#png');await p.waitForTimeout(2000);
  ok('pdf',fs.existsSync(path.join(T,'out.pdf')));ok('png',fs.existsSync(path.join(T,'out.png')));

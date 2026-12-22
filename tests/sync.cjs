@@ -21,15 +21,15 @@ const until=async(f,ms=15000)=>{const t=Date.now();while(Date.now()-t<ms){if(awa
   await A.p.click('#ex');await A.p.waitForTimeout(400);await A.p.keyboard.press('Control+s');
   ok('enregistré sans fenêtre de fichier',await until(()=>A.ev("Sync.plans.length===1&&!dirty")),await A.ev("$('#toast').textContent"));
   ok('pastille Synchronisé',await until(async()=>(await A.p.textContent('#sync')).includes('Synchronisé')));
-  await login(B,'koala-test-123');await B.p.click('#open');await B.p.waitForSelector('.sdlg [data-id]');await B.p.screenshot({path:path.join(SHOT,'sync-mes-plans.png')});
-  await B.p.click('.sdlg [data-id]');await B.p.waitForTimeout(400);
+  await login(B,'koala-test-123');await B.p.click('#open');await B.p.waitForSelector('.home .cloud [data-o]');await B.p.screenshot({path:path.join(SHOT,'sync-mes-plans.png')});
+  await B.p.click('.home .cloud [data-o]');await B.p.waitForTimeout(400);
   const nA=await A.ev('JSON.stringify([doc.name,doc.walls.length,doc.items.length,geo().rooms.length])');ok('plan ouvert sur l’autre appareil',await B.ev('JSON.stringify([doc.name,doc.walls.length,doc.items.length,geo().rooms.length])')===nA,nA);
   await B.ev("doc.items.push({id:nid(),type:'plante',x:300,y:300,w:55,h:55,rot:0,flip:false,label:''});commit()");
   ok('modification reçue automatiquement',await until(()=>A.ev('doc.items.length')).then(()=>until(async()=>(await A.ev('doc.items.length'))===(await B.ev('doc.items.length')))),await A.ev("$('#toast').textContent"));
   ok('pas de renvoi en boucle',await (async()=>{const a=await A.ev('Sync.plans[0].updated');await wait(4000);return a===await A.ev('Sync.plans[0].updated')})());
   await A.ev("doc.name='Maison test';commit()");ok('renommage synchronisé',await until(()=>B.ev("Sync.plans[0]&&Sync.plans[0].name==='Maison test'")));
   // nouvel écran sur B, puis suppression depuis la liste
-  await B.p.click('#new');await B.p.waitForTimeout(200);await B.p.click('#open');await B.p.click('.sdlg [data-x]');await B.p.click('.sdlg [data-a=ok]');await B.p.waitForTimeout(200);await B.p.keyboard.press('Escape');await B.p.click('.sdlg [data-a=no]').catch(()=>{});
+  await B.p.click('#new');await B.p.waitForTimeout(200);await B.p.click('#open');await B.p.click('.home .cloud [data-x]');await B.p.click('.sdlg [data-a=ok]');await B.p.waitForTimeout(200);await B.p.keyboard.press('Escape');await B.p.waitForTimeout(200);
   ok('suppression vue sur l’autre appareil',await until(()=>A.ev('Sync.plans.length===0')));
   // un autre compte ne voit rien
   await B.p.click('#sync');await B.p.click('.sdlg [data-a=out]');await B.p.waitForTimeout(500);await B.p.click('#sync');await B.p.fill('.sdlg input[name=m]','autre@example.com');await B.p.fill('.sdlg input[name=p]','koala-test-123');await B.p.click('.sdlg button[type=submit]');

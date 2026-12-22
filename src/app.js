@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = '1.13.0';
+const APP_VERSION = '1.14.0';
 const G = window.Geo, FU = window.Furniture;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -47,7 +47,7 @@ function sanLevel(o, num, pt, arr, tint) {
   o = { ...o, walls: arr(o.walls) };
   d.walls = o.walls.map(w => ({ id: id(w.id), a: pt(w.a), b: pt(w.b), t: Math.max(1, num(w.t, 20)), off: Math.max(-200, Math.min(200, num(w.off))), al: Math.sign(num(w.al)) }));
   d.openings = arr(o.openings).filter(x => OPEN[x.kind] && ids.has(x.wall)).map(x => ({ id: nid(), kind: x.kind, wall: ids.get(x.wall), pos: num(x.pos), w: Math.max(10, num(x.w, 80)), fh: !!x.fh, fs: !!x.fs, ...(x.high ? { high: Math.max(20, Math.min(900, num(x.high, 200))) } : {}), ...(x.sill != null && x.kind === 'fenetre' ? { sill: Math.max(0, Math.min(800, num(x.sill, 95))) } : {}) }));
-  d.items = arr(o.items).filter(x => FU.all[x.type]).map(x => ({ id: nid(), type: x.type, x: num(x.x), y: num(x.y), w: Math.max(5, num(x.w, 50)), h: Math.max(5, num(x.h, 50)), rot: num(x.rot), flip: !!x.flip, label: String(x.label || '').slice(0, 60) }));
+  d.items = arr(o.items).filter(x => Object.hasOwn(FU.all, x.type)).map(x => ({ id: nid(), type: x.type, x: num(x.x), y: num(x.y), w: Math.max(5, num(x.w, 50)), h: Math.max(5, num(x.h, 50)), rot: num(x.rot), flip: !!x.flip, label: String(x.label || '').slice(0, 60), ...(Couleurs.clean(x.col, x.type) ? { col: Couleurs.clean(x.col, x.type) } : {}) }));
   d.dims = arr(o.dims).map(x => ({ id: nid(), a: pt(x.a), b: pt(x.b) }));
   d.texts = arr(o.texts).map(x => ({ id: nid(), x: num(x.x), y: num(x.y), s: Math.max(5, num(x.s, 25)), text: String(x.text || '').slice(0, 300) }));
   d.names = arr(o.names).map(x => ({ x: num(x.x), y: num(x.y), name: String(x.name || '').slice(0, 60), tint: tint(x.tint), ...(Styles.FLOORS.includes(x.sol) ? { sol: x.sol } : {}), ...(typeof x.peint === 'boolean' ? { peint: x.peint } : {}), ...(Murs.clean(x.mur) ? { mur: Murs.clean(x.mur) } : {}) }));
@@ -103,6 +103,7 @@ function levelBar() {
 }
 function nameOf(room) { return doc.names.find(n => G.inside(n, room.poly) && !room.holes.some(h => G.inside(n, h))); }
 
+const resetGeo = () => { cache = null; };
 function commit() {
   realign(); cache = null;
   for (const r of geo().rooms) { const n = nameOf(r); if (n) { n.x = r.label.x; n.y = r.label.y; } }
@@ -173,7 +174,7 @@ function openingSVG(o, ghost) {
 }
 function itemSVG(i, ghost) {
   const f = FU.all[i.type];
-  return `<g class="it" ${ghost ? 'opacity=".7"' : `data-k="items" data-id="${i.id}"`} transform="translate(${n1(i.x)} ${n1(i.y)}) rotate(${n1(i.rot)})"><rect class="hit" x="${-i.w / 2}" y="${-i.h / 2}" width="${i.w}" height="${i.h}"/><g${i.flip ? ' transform="scale(-1 1)"' : ''}>${f.draw(i.w, i.h)}</g></g>` +
+  return `<g class="it" ${ghost ? 'opacity=".7"' : `data-k="items" data-id="${i.id}"`} transform="translate(${n1(i.x)} ${n1(i.y)}) rotate(${n1(i.rot)})"${Couleurs.vars(i)}><rect class="hit" x="${-i.w / 2}" y="${-i.h / 2}" width="${i.w}" height="${i.h}"/><g${i.flip ? ' transform="scale(-1 1)"' : ''}>${f.draw(i.w, i.h)}</g></g>` +
     (i.label ? label(i.x, i.y, 0, esc(i.label), 'tl') : '');
 }
 // style du plan (voir styles.js) et sol de chaque pièce : choisi à la main, sinon d'après le nom
@@ -795,7 +796,7 @@ window.addEventListener('keyup', e => { if (e.code === 'Space') space = false; s
 window.addEventListener('keydown', e => {
   shift = e.shiftKey; const inField = /INPUT|TEXTAREA|SELECT/.test(e.target.tagName), c = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
   if (c && key === 's') { e.preventDefault(); if (inField) e.target.blur(); save(e.shiftKey); return; }
-  if (c && key === 'o') { e.preventDefault(); openFile(); return; }
+  if (c && key === 'o') { e.preventDefault(); Accueil.open(); return; }
   if (c && key === 'n') { e.preventDefault(); newDoc(); return; }
   if (View3D.opened) return;
   if (inField) { if (e.key === 'Enter' || e.key === 'Escape') e.target.blur(); return; }
@@ -864,7 +865,7 @@ function panel() {
   else if (o && sel.k === 'openings') {
     const e = wallEnds(wallOf(o)), D = !['fenetre', 'baie'].includes(o.kind);
     h = `<h2>${OPEN[o.kind].name}</h2>` + seg('okind', Object.entries(OPEN).filter(([k]) => ['fenetre', 'baie'].includes(k) !== D).map(([k, v]) => [k, v.name]), o.kind) + fld('Largeur', 'ow', cmv(o.w)) + fld('Distance au coin', 'opos', cmv(o.pos - o.w / 2 - e.s)) + fld('Hauteur (3D)', 'ohigh', cmv(o.high || (o.kind === 'fenetre' ? 120 : ['baie', 'passage'].includes(o.kind) ? 215 : 204))) + (o.kind === 'fenetre' ? fld('Allège (3D)', 'osill', cmv(o.sill == null ? 95 : o.sill)) : '') + `<div class="row">${btn('center', 'Centrer')}${o.kind === 'fenetre' || o.kind === 'passage' ? '' : btn('fh', 'Inverser côté') + btn('fs', 'Inverser sens')}</div>${btn('del', 'Supprimer', 'red')}`;
-  } else if (o && sel.k === 'items') h = `<h2>${FU.all[o.type].name}</h2>${fld('Largeur', 'w', cmv(o.w))}${fld('Profondeur', 'h', cmv(o.h))}${fld('Rotation', 'rot', cmv(o.rot), '°')}<label class="f"><span>Étiquette</span><span class="i"><input data-f="label" value="${esc(o.label || '')}"></span></label><div class="row">${btn('rot', 'Tourner')}${btn('flip', 'Miroir')}</div><div class="row">${btn('dup', 'Dupliquer')}${btn('copy', 'Copier')}</div>${btn('del', 'Supprimer', 'red')}`;
+  } else if (o && sel.k === 'items') h = `<h2>${FU.all[o.type].name}</h2>${fld('Largeur', 'w', cmv(o.w))}${fld('Profondeur', 'h', cmv(o.h))}${fld('Rotation', 'rot', cmv(o.rot), '°')}<label class="f"><span>Étiquette</span><span class="i"><input data-f="label" value="${esc(o.label || '')}"></span></label><div class="row">${btn('rot', 'Tourner')}${btn('flip', 'Miroir')}</div><div class="row">${btn('dup', 'Dupliquer')}${btn('copy', 'Copier')}</div>${Couleurs.html([o])}${btn('del', 'Supprimer', 'red')}`;
   else if (o && sel.k === 'texts') h = `<h2>Texte</h2><label class="f"><span>Contenu</span><span class="i"><input data-f="text" value="${esc(o.text)}"></span></label>${fld('Taille', 's', cmv(o.s))}${btn('del', 'Supprimer', 'red')}`;
   else if (o && sel.k === 'dims') h = `<h2>Cote</h2><p class="big">${met(G.dist(o.a, o.b))} m</p>${btn('del', 'Supprimer', 'red')}`;
   else {
@@ -907,6 +908,7 @@ $('#panel').addEventListener('click', e => {
   if (d.set === 'sol' && r) setName(r, { sol: d.v || undefined });
   if (d.set === 'kind') { if (tool === 'porte') doorKind = d.v; else winKind = d.v; panel(); }
   if (d.set === 'okind') { o.kind = d.v; delete o.high; delete o.sill; commit(); }
+  if (d.ic) { Couleurs.apply(Multi.isOn() ? sel.list.filter(x => x.k === 'items').map(x => doc.items.find(i => i.id === x.id)).filter(Boolean) : [selObj()], d.ic); commit(); return; }
   if (d.a && Multi.action(d.a)) { b.blur && b.blur(); return; }
   if (d.a === 'metres') Metres.open(); if (d.a === 'lvdel') delLevel();
   if (d.a === 'cut') setTool('decoupe'); if (d.a === 'gomme') setTool('gomme');
@@ -929,14 +931,8 @@ async function save(as) {
   setDirty(false); autosave(); toast(Sync.on ? 'Plan enregistré et synchronisé' : 'Plan enregistré'); return true;
 }
 async function okToLeave() { if (!dirty || !doc.walls.length && !doc.items.length && !doc.texts.length) return true; const a = await native.confirmUnsaved(); return a === 'discard' || a === 'save' && await save(); }
-function openData(f) { try { const d = sanitize(JSON.parse(f.data)); d.name = base(f.path); loadDoc(d, f.path); } catch (e) { toast('Ouverture impossible : ' + (e instanceof SyntaxError ? 'fichier illisible' : e.message)); } }
-async function openFile() {
-  if (!await okToLeave()) return;
-  if (Sync.on) {
-    const r = await Sync.library(); if (!r) return;
-    if (r.cloud) { try { const d = sanitize(JSON.parse(r.cloud.data)); d.id = r.cloud.id; d.cloud = true; d.name = r.cloud.name || d.name; loadDoc(d, null); Sync.opened(r.cloud); } catch (e) { toast('Ouverture impossible : plan illisible'); } return; }
-  }
-  const f = await native.open(); if (f && f.error) toast(f.error); else if (f) openData(f); }
+function openCloud(p) { try { const d = sanitize(JSON.parse(p.data)); d.id = p.id; d.cloud = true; d.name = p.name || d.name; loadDoc(d, null); Sync.opened(p); return true; } catch (e) { toast('Ouverture impossible : plan illisible'); } }
+function openData(f) { try { const d = sanitize(JSON.parse(f.data)); d.name = base(f.path); loadDoc(d, f.path); return true; } catch (e) { toast('Ouverture impossible : ' + (e instanceof SyntaxError ? 'fichier illisible' : e.message)); } }
 async function newDoc() { if (await okToLeave()) loadDoc(blank()); }
 function sheetSVG(dims = showDims) { const S = style(); return `<style>${CSS}${S.css}</style><defs>${S.defs}</defs><g class="ps-${styleKey()}">${planSVG({ dims })}</g>`; }
 async function exportPNG() {
@@ -1005,7 +1001,7 @@ $('#sheetx').addEventListener('click', () => { sheetOpen = false; if (!Multi.isO
 window.back = () => { // bouton retour d'Android
   if (!$('#moreMenu').hidden || !$('#exp').hidden) { closeMenu(); return true; }
   if (View3D.opened) { View3D.back(); return true; }
-  if (document.querySelector('.kpdlg')) { document.querySelector('.kpdlg').dispatchEvent(new Event('cancel')); return true; }
+  const dl = [...document.querySelectorAll('.kpdlg')].pop(); if (dl) { dl.dispatchEvent(new Event('cancel')); return true; }
   if (draft || place) { cancelDraw(); if (tool === 'meuble') setTool('select'); render(); return true; }
   if (sheetOpen && Multi.isOn()) { sheetOpen = false; panel(); return true; }
   if (tool === 'bouger') { setTool('select'); return true; }
@@ -1015,7 +1011,7 @@ window.back = () => { // bouton retour d'Android
 };
 document.querySelectorAll('[data-tool]').forEach(b => b.addEventListener('click', () => { setTool(b.dataset.tool); b.blur(); }));
 const on = (id, fn) => $(id).addEventListener('click', e => { e.currentTarget.blur(); fn(); });
-on('#sync', () => Sync.account()); on('#new', newDoc); on('#open', openFile); on('#save', () => save()); on('#undo', () => timeTravel(undoS, redoS)); on('#redo', () => timeTravel(redoS, undoS));
+on('#sync', () => Sync.account()); on('#new', newDoc); on('#open', () => Accueil.open()); on('#home', () => Accueil.open()); on('#save', () => save()); on('#undo', () => timeTravel(undoS, redoS)); on('#redo', () => timeTravel(redoS, undoS));
 on('#export', () => { $('#exp').hidden = !$('#exp').hidden; });
 on('#pdf4', () => { closeMenu(); exportPDF('A4'); }); on('#pdf3', () => { closeMenu(); exportPDF('A3'); }); on('#png', () => { closeMenu(); exportPNG(); });
 on('#dims', () => { showDims = !showDims; $('#dims').setAttribute('aria-pressed', showDims); render(); });
@@ -1042,7 +1038,7 @@ on('#ver', async () => {
 });
 setTimeout(() => native.checkUpdate(), 3000);
 verLabel('');
-native.onOpenExternal(async f => { if (await okToLeave()) openData(f); });
+native.onOpenExternal(async f => { if (await okToLeave() && openData(f)) Accueil.close(); });
 (async () => {
   let back = false;
   try { const s = JSON.parse(localStorage.getItem('kp') || 'null'); if (s && s.doc) { loadDoc(sanitize(s.doc), s.filePath, s.dirty); back = true; } } catch (e) { toast('Dernier plan illisible'); }
@@ -1050,4 +1046,5 @@ native.onOpenExternal(async f => { if (await okToLeave()) openData(f); });
   Sync.init();
   const f = await native.initialFile();
   if (f && f.data && f.path !== filePath && await okToLeave()) openData(f);
+  if (f && f.data) Accueil.skip(); else Accueil.start();
 })();

@@ -36,6 +36,7 @@ const View3D = (() => {
     cam = new T.PerspectiveCamera(35, 1, .05, 400); orb = new T.OrbitControls(cam, ren.domElement); Object.assign(orb, { maxPolarAngle: 1.5, minDistance: 1.5, enableDamping: !matchMedia('(prefers-reduced-motion:reduce)').matches, screenSpacePanning: false }); orb.addEventListener('change', () => { dirty = true; });
     floors = { parquet: tex('parquet'), carrelage: tex('carrelage'), pierre: tex('pierre'), beton: tex('beton') }; covers = { tuile: cover('tuile'), ardoise: cover('ardoise'), zinc: cover('zinc'), herbe: cover('herbe'), grain: cover('grain') }; events();
   }
+  const tints = {}, tinted = (k, c) => tints[k + c] || (tints[k + c] = Object.assign(mod.mat[k].clone(), { color: new T.Color(c) }));
   const fills = [], wantSky = () => mode === 'walk' || roofOn;
   // soleil, ciel et reflets selon l'orientation du plan, la saison et l'heure
   function lighting() {
@@ -166,7 +167,7 @@ const View3D = (() => {
       if (i) { const sl = new T.Mesh(new T.ExtrudeGeometry(toShape(o, hs), { depth: SLAB, bevelEnabled: false }), mat.mur); sl.rotation.x = -Math.PI / 2; sl.position.y = -SLAB; sl.castShadow = sl.receiveShadow = true; L.g.add(sl); }
     }
     for (const it of doc.items) {
-      const o = new T.Group(), s = new T.Group(); o.position.set(it.x, 0, it.y); o.rotation.y = -it.rot * Math.PI / 180; if (it.flip) o.scale.x = -1; s.position.z = -it.h / 2; o.add(s); L.g.add(o); o.userData.cat = FU.all[it.type].cat; furn.push(o); mod.F[it.type](s, it.w, it.h, L.H, L.H); if (!FU.all[it.type].low && it.type !== 'piscine' && it.type !== 'mezzanine') amb.under(o, it.w, it.h); s.traverse(m => { if (m.material === mat.verre) m.castShadow = false; });
+      const o = new T.Group(), s = new T.Group(); o.position.set(it.x, 0, it.y); o.rotation.y = -it.rot * Math.PI / 180; if (it.flip) o.scale.x = -1; s.position.z = -it.h / 2; o.add(s); L.g.add(o); o.userData.cat = FU.all[it.type].cat; furn.push(o); mod.F[it.type](s, it.w, it.h, L.H, L.H); const tint = Couleurs.mats(it); if (tint) s.traverse(m => { for (const k in tint) if (m.material === mat[k]) { m.material = tinted(k, tint[k]); break; } }); if (!FU.all[it.type].low && it.type !== 'piscine' && it.type !== 'mezzanine') amb.under(o, it.w, it.h); s.traverse(m => { if (m.material === mat.verre) m.castShadow = false; });
       const stair = FU.all[it.type].cat === 'Escaliers' && it.type !== 'trappe'; if (stair || ['poteau', 'gaine', 'cloture', 'grillage', 'muret', 'haie', 'abri'].includes(it.type)) L.blocks.push(it); if (stair) L.stairs.push(corners(it, -1));
     }
     const cm = new T.MeshStandardMaterial({ color: '#fbfaf7', side: T.DoubleSide, emissive: '#fbfaf7', emissiveIntensity: .28 });
@@ -320,6 +321,6 @@ const View3D = (() => {
     try { await init(); if (!opened) return; size(); build(); full = roofOn = false; view('over'); q('#v3x').hidden = true; last = performance.now(); cancelAnimationFrame(raf); raf = requestAnimationFrame(tick); } catch (e) { console.warn(e); close(); toast('Vue 3D impossible sur cet ordinateur (accélération graphique indisponible)'); }
   }
   function close() { if (!opened) return; opened = false; q('#v3f').hidden = q('#v3g').hidden = q('#v3sn').hidden = q('#v3mp').hidden = true; keys.clear(); cancelAnimationFrame(raf); q('#v3').hidden = true; q('#v3d').setAttribute('aria-pressed', false); q('#v3d').textContent = 'Vue 3D'; render(); }
-  return { open, close, back: () => (mode === 'walk' ? view('over') : close()), orb: () => orb, pt: (...a) => pt(...a), get opened() { return opened; }, get debug() { return { roofG, roofOn, roofTop, LV, upto, wl, furn, doors, show, sun, day, amb, scene, cam, mode, spots, free, solids: (LV[wl] || {}).solids, C, world, ren, pos: cam && C ? [cam.position.x * 100 + C.x, cam.position.z * 100 + C.y].map(Math.round) : null, y: cam && Math.round(cam.position.y * 100) }; } };
+  return { open, close, back: () => (mode === 'walk' ? view('over') : close()), orb: () => orb, pt: (...a) => pt(...a), get opened() { return opened; }, get debug() { return { mod, T, roofG, roofOn, roofTop, LV, upto, wl, furn, doors, show, sun, day, amb, scene, cam, mode, spots, free, solids: (LV[wl] || {}).solids, C, world, ren, pos: cam && C ? [cam.position.x * 100 + C.x, cam.position.z * 100 + C.y].map(Math.round) : null, y: cam && Math.round(cam.position.y * 100) }; } };
 })();
 document.querySelector('#v3d').addEventListener('click', e => { e.currentTarget.blur(); View3D.opened ? View3D.close() : View3D.open(); });

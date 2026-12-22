@@ -65,7 +65,7 @@ with S() as p:
     g.tap('#more');g.wait_for_timeout(100);g.screenshot(path=os.environ.get('SHOTS','/tmp')+'/m3.png');g.tap('#moreMenu [data-p="#save"]');g.wait_for_timeout(200);ok('enregistré dans Mes plans',ev("Object.keys(__st).join()")=='Nouveau plan.koaplan',ev("Object.keys(__st).join()"))
     g.tap('#more');g.tap('#moreMenu [data-p="#png"]');g.wait_for_timeout(1500);ok('image PNG',ev('window.__exp&&__exp[1]')=='image/png',ev("$('#toast').textContent"))
     g.tap('#more');g.tap('#moreMenu [data-p="#pdf4"]');g.wait_for_timeout(300);ok('impression PDF',ev('window.__pdf&&__pdf[1]')=='A4')
-    ev("loadDoc(blank())");g.tap('#more');g.tap('#moreMenu [data-p="#open"]');g.wait_for_timeout(200);g.screenshot(path=os.environ.get('SHOTS','/tmp')+'/m4.png');g.tap('.kpdlg [data-n]');g.wait_for_timeout(200);ok('rouvert depuis Mes plans',ev('doc.walls.length')>=6)
+    ev("loadDoc(blank())");g.tap('#more');g.tap('#moreMenu [data-p="#open"]');g.wait_for_timeout(200);g.screenshot(path=os.environ.get('SHOTS','/tmp')+'/m4.png');ok('vignette dessinée',ev("(()=>{const i=$('.home .file img');return i&&!i.hidden&&i.naturalWidth>0})()"));g.tap('.home .file [data-o]');g.wait_for_timeout(300);ok('rouvert depuis Mes plans',ev('doc.walls.length')>=6)
     g.wait_for_timeout(3500);ok('bannière de mise à jour',g.is_visible('#upd'),g.inner_text('#updv'));g.tap('#updgo');g.wait_for_timeout(100);ok('téléchargement affiché','42' in g.inner_text('#updv'))
     g.tap('#updno')
     g.tap('#v3d');g.wait_for_selector('#v3x',state='hidden',timeout=60000);g.wait_for_timeout(500);g.screenshot(path=os.environ.get('SHOTS','/tmp')+'/m5.png')
