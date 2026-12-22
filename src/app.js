@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = '1.15.0';
+const APP_VERSION = '1.16.0';
 const G = window.Geo, FU = window.Furniture;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -32,7 +32,7 @@ function sanitize(o) {
   const d = blank();
   d.id = /^[\w-]{8,64}$/.test(o.id) ? o.id : newId(); if (o.cloud) d.cloud = true;
   d.name = String(o.name || 'Plan').slice(0, 120);
-  if (o.roof) d.roof = Roof.clean(o.roof); if (Roof.GROUNDS[o.site] && o.site !== 'neutre') d.site = o.site; if (Object.hasOwn(Styles.all, o.style) && o.style !== 'simple') d.style = o.style; if (Murs.clean(o.facade)) d.facade = Murs.clean(o.facade); const nord = Math.round(num(o.nord)) % 360; if (nord > 0) d.nord = nord;
+  if (o.roof) d.roof = Roof.clean(o.roof); if (arr(o.roofs).length) d.roofs = o.roofs.slice(0, 5).map(Roof.clean); if (Roof.GROUNDS[o.site] && o.site !== 'neutre') d.site = o.site; if (Object.hasOwn(Styles.all, o.style) && o.style !== 'simple') d.style = o.style; if (Murs.clean(o.facade)) d.facade = Murs.clean(o.facade); const nord = Math.round(num(o.nord)) % 360; if (nord > 0) d.nord = nord;
   Object.assign(d, sanLevel(o, num, pt, arr, tint));
   if (Array.isArray(o.lv) && o.lv.length > 1) {
     const cur = Math.max(0, Math.min(o.lv.length - 1, Math.round(num(o.cur)))), nm = (r, i) => String((r && r.name) || LVN(i)).slice(0, 40);
@@ -50,7 +50,7 @@ function sanLevel(o, num, pt, arr, tint) {
   d.items = arr(o.items).filter(x => Object.hasOwn(FU.all, x.type)).map(x => ({ id: nid(), type: x.type, x: num(x.x), y: num(x.y), w: Math.max(5, num(x.w, 50)), h: Math.max(5, num(x.h, 50)), rot: num(x.rot), flip: !!x.flip, label: String(x.label || '').slice(0, 60), ...(Couleurs.clean(x.col, x.type) ? { col: Couleurs.clean(x.col, x.type) } : {}) }));
   d.dims = arr(o.dims).map(x => ({ id: nid(), a: pt(x.a), b: pt(x.b) }));
   d.texts = arr(o.texts).map(x => ({ id: nid(), x: num(x.x), y: num(x.y), s: Math.max(5, num(x.s, 25)), text: String(x.text || '').slice(0, 300) }));
-  d.names = arr(o.names).map(x => ({ x: num(x.x), y: num(x.y), name: String(x.name || '').slice(0, 60), tint: tint(x.tint), ...(Styles.FLOORS.includes(x.sol) ? { sol: x.sol } : {}), ...(typeof x.peint === 'boolean' ? { peint: x.peint } : {}), ...(Murs.clean(x.mur) ? { mur: Murs.clean(x.mur) } : {}) }));
+  d.names = arr(o.names).map(x => ({ x: num(x.x), y: num(x.y), name: String(x.name || '').slice(0, 60), tint: tint(x.tint), ...(Styles.FLOORS.includes(x.sol) ? { sol: x.sol } : {}), ...(typeof x.peint === 'boolean' ? { peint: x.peint } : {}), ...(Murs.clean(x.mur) ? { mur: Murs.clean(x.mur) } : {}), ...(x.toit >= 1 && x.toit <= 5 ? { toit: Math.round(x.toit) } : {}) }));
   return d;
 }
 /* ---------- Niveaux ----------
@@ -414,6 +414,25 @@ function lowSpans(a, b) {
     const back = G.dot(d, e) < 0 ? -1 : 1, f = p => ({ s: G.dot({ x: p.x - a.x, y: p.y - a.y }, d), k: G.dot({ x: p.x - a.x, y: p.y - a.y }, n) }), A = f(w.a), B = f(w.b); if (Math.abs((A.k + B.k) / 2 + G.half(w, back)) > 2) continue;
     const s0 = Math.max(0, Math.min(A.s, B.s)), s1 = Math.min(l, Math.max(A.s, B.s)); if (s1 - s0 > .5) R.push([s0, s1, wallH(w)]); }
   return R;
+}
+/* Parties de la maison : chaque pièce est sous le toit principal (0) ou sous un autre (names[].toit = 1, 2…).
+   Rend le contour de chaque partie du niveau, murs compris, avec la hauteur où commence son toit. */
+const roofOf = r => { const n = nameOf(r), k = n && n.toit; return k && doc.roofs && k <= doc.roofs.length ? k : 0; };
+function roofParts() {
+  const g = geo(), H = roomH(), by = new Map(); for (const r of g.rooms) { const k = roofOf(r); if (!by.has(k)) by.set(k, []); by.get(k).push(r); }
+  let L = [];
+  if (by.size < 2) L = g.outlines.map(P => ({ P, k: by.size ? [...by.keys()][0] : 0 }));
+  else for (const [k, R] of by) {
+    const W = new Map(); for (const r of R) for (const { w, runs } of Multi.roomWalls(r)) W.set(w, [...(W.get(w) || []), ...runs]);
+    const walls = []; for (const [w, runs] of W) { const M = []; for (const [a, b] of runs.sort((x, y) => x[0] - y[0])) { const z = M[M.length - 1]; if (z && a <= z[1] + .6) z[1] = Math.max(z[1], b); else M.push([a, b]); } const d = G.dirOf(w.a, w.b), at = s => ({ x: w.a.x + d.x * s, y: w.a.y + d.y * s }); M.forEach(([a, b], i) => walls.push({ ...w, id: w.id + '/' + i, a: at(a), b: at(b) })); }
+    for (const P of G.findRooms(walls).outlines) L.push({ P, k });
+  }
+  for (const c of L) { // le toit part du plus haut mur de la partie, sans compter le mur commun avec une autre
+    let top = 0; c.next = L.filter(o => o !== c && o.k !== c.k); c.P.forEach((a, i) => { const b = c.P[(i + 1) % c.P.length], l = G.dist(a, b), d = G.dirOf(a, b); if (l < 90) return; const S = lowSpans(a, b);
+      for (let s = 40; s <= l - 40; s += 10) { const p = { x: a.x + d.x * s - d.y * 8, y: a.y + d.y * s + d.x * 8 }; if (c.next.some(o => G.inside(p, o.P))) continue; const q = S.find(x => s > x[0] && s < x[1]); top = Math.max(top, q ? q[2] : H); } });
+    c.top = top || H;
+  }
+  return L.filter(c => c.top > 130); // un enclos entièrement bas (terrasse, balcon) n'a ni plafond ni toit
 }
 // coupe un mur à chaque croisement, pour régler chaque pan à part
 function splitWall(w) {

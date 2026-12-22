@@ -26,7 +26,7 @@ const T=fs.mkdtempSync(path.join(os.tmpdir(),'kpw-')),SHOT=process.env.SHOTS||T;
  // terrasse close par un muret : ni plafond ni toit
  await load("wallT=20;addRoom({x:0,y:0},{x:600,y:500});addRoom({x:900,y:0},{x:1300,y:400});for(const w of doc.walls)if(w.a.x>800)w.h=90");await open();ok('enclos bas sans toit ni plafond',await ev(D+".LV[0].cov.length===1&&"+D+".LV[0].outs.length===2"));
  // toit à 1 pan : côté le plus bas
- await p.click('#v3-roof');await p.click('#v3-g');await p.selectOption('[data-g=type]','p1');const hAt=(x,y)=>ev(`(()=>{const L=${D}.LV[0];return Roof.heightAt(Roof.roofFor(L.cov[0],[],Roof.clean(doc.roof)),{x:${x},y:${y}})})()`),P={n:[300,20],s:[300,480],o:[20,250],e:[580,250]};
+ await p.click('#v3-roof');await p.click('#v3-g');await p.selectOption('[data-g=type]','p1');const hAt=(x,y)=>ev(`(()=>{const L=${D}.LV[0];return Roof.heightAt(Roof.roofFor(L.cov[0].P,[],Roof.clean(doc.roof)),{x:${x},y:${y}})})()`),P={n:[300,20],s:[300,480],o:[20,250],e:[580,250]};
  for(const k of 'nsoe'){await p.selectOption('[data-g=low]',k);await p.waitForTimeout(100);const H={};for(const q in P)H[q]=await hAt(...P[q]);ok('côté bas '+k,Object.keys(H).every(q=>q===k||H[q]>H[k]+50)&&H[k]>-1&&H[k]<30,H)}
  await shot('h-toit');ok('côté enregistré',await ev("sanitize(JSON.parse(JSON.stringify(doc))).roof.low")==='e');ok('faîtage masqué en 1 pan',await p.locator('[data-g=dir]').count()===0);
  console.log('erreurs',err);await a.close();process.exit(bad||err.length?1:0)

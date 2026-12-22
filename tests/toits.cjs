@@ -1,0 +1,31 @@
+// Un toit par partie de la maison. usage : node tests/toits.cjs <exécutable> [appli]
+const {_electron}=require('playwright-core');const fs=require('fs'),os=require('os'),path=require('path');
+const T=fs.mkdtempSync(path.join(os.tmpdir(),'kpt2-')),SHOT=process.env.SHOTS||T;fs.mkdirSync(SHOT,{recursive:true});let bad=0;
+(async()=>{
+ const a=await _electron.launch({executablePath:process.argv[2],args:[...process.argv.slice(3),'--no-sandbox','--enable-unsafe-swiftshader','--user-data-dir='+path.join(T,'ud')],timeout:60000});
+ const p=await a.firstWindow();await p.waitForSelector('#ver:not(:empty)',{state:'attached',timeout:30000});p.setDefaultTimeout(30000);const err=[];p.on('pageerror',e=>err.push(e.message));p.on('console',m=>{if(m.type()=='error')err.push(m.text())});await p.waitForTimeout(800);
+ const ev=f=>p.evaluate(f),ok=(n,c,x='')=>{if(!c)bad++;console.log(c?'OK ':'KO ',n,x)},shot=async n=>{await p.waitForTimeout(400);await p.screenshot({path:path.join(SHOT,n+'.png')})};
+ const D='View3D.debug',open=async()=>{await p.click('#v3d');await p.waitForSelector('#v3x',{state:'hidden',timeout:60000});await p.waitForTimeout(400)};
+
+ const pick=(s,v)=>p.selectOption(`[data-g=${s}]`,v).then(()=>p.waitForTimeout(250)),room=async(n,on)=>{const l=p.locator('#v3g .ck',{hasText:n}).locator('input');await l.setChecked(on);await p.waitForTimeout(500)};
+ // maison 10 × 7 m, agrandissement 5 × 4 m côté bas
+ await ev("loadDoc(blank());wallT=20;addRoom({x:0,y:0},{x:1000,y:700});addRoom({x:200,y:700},{x:700,y:1100});doc.names.push({x:500,y:300,name:'Maison',tint:TINTS[0]},{x:450,y:900,name:'Extension',tint:TINTS[0]});doc.site='pelouse';commit()");await open();
+ const cov=()=>ev(`JSON.stringify(${D}.LV[0].cov.map(c=>[c.k,Math.round(Math.abs(G.area(c.P))/1e4),c.top]))`),C0=await cov();ok('au départ : un seul contour',JSON.parse(C0).length===1,C0);
+ const cam0=await ev(`JSON.stringify(${D}.cam.position)`);await p.click('#v3-roof');await p.waitForTimeout(300);await p.click('#v3-g');await p.selectOption('[data-part]','+');await p.waitForTimeout(200);ok('nouveau toit à 1 pan proposé',await p.inputValue('[data-g=type]')==='p1'&&await p.locator('#v3g .ck').count()===2);
+ const cam1=await ev(`JSON.stringify(${D}.cam.position)`);await room('Extension',true);ok('caméra immobile',await ev(`JSON.stringify(${D}.cam.position)`)===cam1);const C1=JSON.parse(await cov()).sort((a,b)=>a[0]-b[0]);ok('deux parties, contours exacts',C1.length===2&&C1[0][1]===73&&C1[1][1]===22,C1);await shot('t-deux');
+ const probe=()=>ev(`(()=>{const L=${D}.LV[0],R=[Roof.clean(doc.roof),...(doc.roofs||[]).map(Roof.clean)],A=L.cov.map(c=>({c,r:Roof.roofFor(c.P,[],R[c.k],1e9,c.next.map(n=>n.P))}));let trou=0,intrus=0;for(let x=-60;x<=1060;x+=17)for(let y=-60;y<=1170;y+=17){const p={x,y};for(const {c,r} of A){const h=Roof.heightAt(r,p);if(G.inside(p,c.P)&&!r.flat&&(h==null||h<-1))trou++;if(!G.inside(p,c.P)&&c.next.some(n=>G.inside(p,n.P))&&h!=null)intrus++}}return [trou,intrus]})()`);
+ let q=await probe();ok('aucun trou, aucun débord chez la voisine',q[0]===0&&q[1]===0,q);
+ const hE=(x,y)=>ev(`(()=>{const L=${D}.LV[0],c=L.cov.find(c=>c.k===1);return Roof.heightAt(Roof.roofFor(c.P,[],Roof.clean(doc.roofs[0]),1e9,c.next.map(n=>n.P)),{x:${x},y:${y}})})()`);ok('la pente s’éloigne de la maison',await hE(450,760)>await hE(450,1060)+60);
+ await pick('type','p4');q=await probe();ok('4 pans sur l’agrandissement',q[0]===0&&q[1]===0,q);await pick('cover','zinc');await pick('type','plat');await shot('t-plat');ok('toit principal inchangé',await ev("Roof.clean(doc.roof).type")==='p2'&&await ev("doc.roofs[0].type==='plat'&&doc.roofs[0].cover==='zinc'"));
+ ok('relu à l’identique',await ev("(()=>{const d=sanitize(JSON.parse(JSON.stringify(doc)));return d.roofs.length===1&&d.roofs[0].type==='plat'&&d.names.find(n=>n.name==='Extension').toit===1})()"));ok('valeurs folles ignorées',await ev("(()=>{const o=JSON.parse(JSON.stringify(doc));o.roofs='x';o.names[0].toit='constructor';o.names[1].toit=99;const d=sanitize(o);return !d.roofs&&!d.names[0].toit&&!d.names[1].toit})()"));
+ await pick('type','aucun');const ceil=()=>ev(D+".LV[0].ceil.children.length");ok('à ciel ouvert : pas de plafond',await ceil()===1,await ceil());await shot('t-terrasse');await pick('type','p1');ok('plafond revenu',await ceil()===2,await ceil());
+ // agrandissement plus bas que la maison
+ await p.keyboard.press('Escape');await p.keyboard.press('Escape');await ev("for(const w of doc.walls)if(Math.max(w.a.y,w.b.y)>800)w.h=220;commit()");await open();await p.click('#v3-roof');const C2=JSON.parse(await cov()).sort((a,b)=>a[0]-b[0]);ok('toit posé sur les murs de 2,20 m',C2[0][2]===250&&C2[1][2]===220,C2);await shot('t-bas');
+ await p.click('#v3-walk');await p.click('#v3r button:has-text("Extension")');await shot('t-dedans');await p.click('#v3-over');
+ // suppression, annulation
+ await p.click('#v3-g');await p.selectOption('[data-part]','1');await p.click('[data-rdel]');await p.waitForTimeout(400);ok('toit supprimé : une seule partie',JSON.parse(await cov()).length===1&&await ev("!doc.roofs&&doc.names.every(n=>!n.toit)"));await p.keyboard.press('Escape');
+ await p.keyboard.press('Escape');await p.keyboard.press('Control+z');ok('annuler le rend',await ev("doc.roofs.length===1&&doc.names.some(n=>n.toit===1)"));
+ // exemple : chaque pièce à tour de rôle sous un autre toit
+ await ev("example();doc.roofs=[Roof.clean({type:'p1',pitch:12})];commit()");for(const n of ['Chambre','Couloir','WC','Salle de bain','Séjour']){const x=await ev(`(()=>{for(const m of doc.names)if(m.name==='${n}')m.toit=1;else delete m.toit;commit();const L=roofParts(),R=[Roof.clean(doc.roof),doc.roofs[0]];let t=0,i=0;for(const c of L){const r=Roof.roofFor(c.P,[],R[c.k],1e9,c.next.map(n=>n.P));for(let x=3;x<1040;x+=13)for(let y=3;y<740;y+=13){const p={x,y},h=Roof.heightAt(r,p);if(G.inside(p,c.P)&&(h==null||h<-1))t++;if(!G.inside(p,c.P)&&c.next.some(n=>G.inside(p,n.P))&&h!=null)i++}}let nu=0;for(const r of geo().rooms)if(!L.some(c=>G.inside(r.label,c.P)))nu++;return [L.length,t,i,nu]})()`);ok('exemple, '+n+' à part',x[0]>=2&&x[1]===0&&x[2]===0&&x[3]===0,x)}
+ console.log('erreurs',err);await a.close();process.exit(bad||err.length?1:0)
+})().catch(e=>{console.error(e);process.exit(1)});

@@ -76,7 +76,15 @@
     if (rise > 1) ({ n: () => side('n', { x: r.x0, y: r.y0 }, { x: r.x1, y: r.y0 }, { x: 0, y: 1 }), s: () => side('s', { x: r.x0, y: r.y1 }, { x: r.x1, y: r.y1 }, { x: 0, y: -1 }), o: () => side('o', { x: r.x0, y: r.y0 }, { x: r.x0, y: r.y1 }, { x: 1, y: 0 }), e: () => side('e', { x: r.x1, y: r.y0 }, { x: r.x1, y: r.y1 }, { x: -1, y: 0 }) })[hi]();
   }
 
-  function roofFor(outline, aboveW, opt, room = 1e9) {
+  // polygone convexe A privé du rectangle R : morceaux convexes
+  function minus(A, R) {
+    const E = [[1, 0, R.x0], [-1, 0, -R.x1], [0, 1, R.y0], [0, -1, -R.y1]], out = []; let rest = A;
+    const cut = (P, g) => { const N = []; P.forEach((a, i) => { const b = P[(i + 1) % P.length], u = g(a), v = g(b); if (u >= 0) N.push(a); if ((u > 0 && v < 0) || (u < 0 && v > 0)) { const k = u / (u - v); N.push({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k }); } }); return N; };
+    for (const [nx, ny, c] of E) { const g = p => p.x * nx + p.y * ny - c, o = cut(rest, p => -g(p)); if (o.length > 2 && Math.abs(G.area(o)) > 1) out.push(o); rest = cut(rest, g); if (rest.length < 3 || Math.abs(G.area(rest)) < 1) return out; }
+    return out;
+  }
+  // nextW : contours des autres parties de la maison, pour ne pas y faire dépasser les débords
+  function roofFor(outline, aboveW, opt, room = 1e9, nextW = []) {
     const out = { slopes: [], ends: [], flat: false }, poly0 = ccw(outline); if (opt.type === 'aucun') return out;
     if (opt.type === 'plat') { out.flat = true; return out; }
     const t = Math.tan(opt.pitch * Math.PI / 180), fr = frameOf(poly0);
@@ -94,7 +102,8 @@
     for (const r of cover) if (low(r)) { const hi = Object.entries(r.at).sort((a, b) => b[1] - a[1])[0][0], sp = hi === 'n' || hi === 's' ? r.y1 - r.y0 : r.x1 - r.x0; mono(r, hi, r.at, opt.over, Math.min(t, room / sp), out); }
     if (opt.type === 'p4') { for (const r of all) if (!low(r)) hip(rect(r.x0, r.y0, r.x1, r.y1), opt.over, t, out); } else for (const r of cover) {
       if (low(r)) continue; const w = r.x1 - r.x0, d = r.y1 - r.y0, dir = opt.dir !== 'auto' ? opt.dir : w >= d ? 'x' : 'y';
-      if (opt.type === 'p1') { mono(r, OPP[opt.low] || (dir === 'x' ? 'n' : 'o'), { n: 0, s: 0, o: 0, e: 0 }, opt.over, t, out); continue; }
+      if (opt.type === 'p1') { const near = opt.low === 'auto' && nextW.length ? Object.entries(attach(r, nextW.map(P => P.map(fr.to)))).sort((a, b) => b[1] - a[1])[0] : null; // par défaut, la pente s'éloigne de la partie voisine
+        mono(r, OPP[opt.low] || (near && near[1] >= .3 ? near[0] : dir === 'x' ? 'n' : 'o'), { n: 0, s: 0, o: 0, e: 0 }, opt.over, t, out); continue; }
       const c = {}; for (const m of done) { // une aile s'arrête au faîtage du corps principal
         if (m.dir === dir) continue;
         if (dir === 'x' && r.y0 >= m.y0 - 2 && r.y1 <= m.y1 + 2) { const k = (m.x0 + m.x1) / 2; if (r.x0 >= m.x0 - 2 && r.x0 < m.x1) c.a = k; if (r.x1 <= m.x1 + 2 && r.x1 > m.x0) c.b = k; }
@@ -102,7 +111,7 @@
       }
       if (c.a != null && c.a === c.b) continue; gable(r, dir, opt.over, t, c, out); done.push({ ...r, dir });
     }
-    const z = fr.to({ x: 0, y: 0 }); void z;
+    for (const N of nextW) if (frameOf(ccw(N))) for (const R of maxRects(ccw(N).map(fr.to), [poly])) out.slopes = out.slopes.flatMap(s => minus(s.poly, R).map(p => ({ ...s, poly: p })));
     for (const s of out.slopes) { const h = s.h; s.poly = s.poly.map(fr.back); s.up = fr.back(s.up); s.h = p => h(fr.to(p)); }
     for (const e of out.ends) { e.line = e.line.map(([p, h]) => [fr.back(p), h]); e.in = fr.back(e.in); }
     return out;

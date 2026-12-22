@@ -128,14 +128,16 @@ const View3D = (() => {
     const o = new T.Mesh(g, [mA, mS]); o.castShadow = o.receiveShadow = true; p.add(o); return o;
   }
   const CCOL = { tuile: '#b8674c', claire: '#d3a07e', ardoise: '#66717f', zinc: '#aab4bf' };
+  const roofList = () => [Roof.clean(doc.roof), ...(doc.roofs || []).map(Roof.clean)]; let roofSel = 0; // toit principal, puis ceux des autres parties
   function buildRoof() {
     if (roofG) { world.remove(roofG); dispose(roofG); } roofG = new T.Group(); world.add(roofG); roofTop = 0; roofNote = '';
-    const o = Roof.clean(doc.roof), { mat, box } = mod, ds = { side: T.DoubleSide }, top = mod.M(CCOL[o.cover], { map: covers[o.cover === 'claire' ? 'tuile' : o.cover], roughness: o.cover === 'zinc' ? .45 : .9, metalness: o.cover === 'zinc' ? .35 : 0, ...ds }), edge = mod.M('#f4f1ea', ds), fc = Murs.get(doc.facade), wall = mod.M(fc.m === 'peint' ? Murs.COL[fc.c][1] : { lambris: '#c79a68', brique: '#a9604a', pierre: '#b5a994', beton: '#b9bcbf' }[fc.m], ds), gable = Murs.clean(doc.facade) ? amb.wallMat(Murs.clean(doc.facade)).clone() : wall, TH = 14, all = []; gable.side = T.DoubleSide;
+    const { mat, box } = mod, ds = { side: T.DoubleSide }, edge = mod.M('#f4f1ea', ds), fc = Murs.get(doc.facade), wall = mod.M(fc.m === 'peint' ? Murs.COL[fc.c][1] : { lambris: '#c79a68', brique: '#a9604a', pierre: '#b5a994', beton: '#b9bcbf' }[fc.m], ds), gable = Murs.clean(doc.facade) ? amb.wallMat(Murs.clean(doc.facade)).clone() : wall, TH = 14, all = []; gable.side = T.DoubleSide;
+    const RF = roofList(), tops = RF.map(o => mod.M(CCOL[o.cover], { map: covers[o.cover === 'claire' ? 'tuile' : o.cover], roughness: o.cover === 'zinc' ? .45 : .9, metalness: o.cover === 'zinc' ? .35 : 0, ...ds }));
     LV.forEach((L, i) => {
-      const above = i + 1 < LV.length ? LV[i + 1].outs : [], z = L.z + L.H, room = LV[i + 1] ? Math.min(150, LV[i + 1].H - 60) : 1e9;
-      for (const P of L.cov) {
-        const r = Roof.roofFor(P, above, o, room); if (r.fallback) roofNote = r.fallback === 'plat' ? 'Contour en biais : toit plat à cet endroit.' : 'Contour en biais : toit à 4 pans à cet endroit.';
-        if (r.flat) { flatRoof(P, above, z, edge); roofTop = Math.max(roofTop, z + 45); all.push({ r, z }); continue; }
+      const above = i + 1 < LV.length ? LV[i + 1].outs : [], room = LV[i + 1] ? Math.min(150, LV[i + 1].H - 60) : 1e9;
+      for (const c of L.cov) {
+        const P = c.P, o = RF[c.k], top = tops[c.k], z = L.z + c.top; if (o.type === 'aucun') continue; const next = c.next.filter(n => n.top > c.top - 40).map(n => n.P), r = Roof.roofFor(P, above, o, room, next); if (r.fallback) roofNote = r.fallback === 'plat' ? 'Contour en biais : toit plat à cet endroit.' : 'Contour en biais : toit à 4 pans à cet endroit.';
+        if (r.flat) { flatRoof(P, [...above, ...next], z, edge); roofTop = Math.max(roofTop, z + 45); all.push({ r, z, P }); continue; }
         for (const s of r.slopes) {
           const al = { x: -s.up.y, y: s.up.x }, f = Math.hypot(1, s.h(s.up) - s.h({ x: 0, y: 0 })), A = s.poly.map(p => v3(p, z + s.h(p) + TH)), B = s.poly.map(p => v3(p, z + s.h(p))); solid(roofG, A, B, top, edge, a => [(a.x * al.x + a.z * al.y) / 200, (a.x * s.up.x + a.z * s.up.y) * f / 200]);
           for (const a of A) roofTop = Math.max(roofTop, a.y);
@@ -144,11 +146,11 @@ const View3D = (() => {
           const q = e.line.map(([p, h]) => v3(p, h)), N = new T.Vector3(); for (let k = 1; k < q.length - 1; k++) N.add(q[k].clone().sub(q[0]).cross(q[k + 1].clone().sub(q[0]))); const E = N.x * e.in.x + N.z * e.in.y > 0 ? e.line.slice().reverse() : e.line;
           solid(roofG, E.map(([p, h]) => v3(p, z + h)), E.map(([p, h]) => v3({ x: p.x + e.in.x * 18, y: p.y + e.in.y * 18 }, z + h)), gable, wall, a => [a.x * -e.in.y + a.z * e.in.x, a.y - z]);
         }
-        all.push({ r, z });
+        all.push({ r, z, P });
       }
     });
-    if (o.type !== 'aucun') LV.forEach((L, i) => withLevel(i, () => { for (const it of doc.items) if (it.type === 'cheminee' || it.type === 'poele') { // conduit au-dessus du toit
-      const p = itemCorner(it, 0, -.4); let h = null, base = 0; for (const a of all) { const k = a.r.flat ? (LV.some(l => l.outs.some(q => G.inside(p, q)) && Math.abs(l.z + l.H - a.z) < 1) ? 20 : null) : Roof.heightAt(a.r, p); if (k != null && a.z + k > (h || 0)) { h = a.z + k; base = a.z; } }
+    LV.forEach((L, i) => withLevel(i, () => { for (const it of doc.items) if (it.type === 'cheminee' || it.type === 'poele') { // conduit au-dessus du toit
+      const p = itemCorner(it, 0, -.4); let h = null, base = 0; for (const a of all) { const k = a.r.flat ? (G.inside(p, a.P) ? 20 : null) : Roof.heightAt(a.r, p); if (k != null && a.z + k > (h || 0)) { h = a.z + k; base = a.z; } }
       if (h == null) continue; const t = Math.max(h + 90, Math.min(roofTop + 40, h + 200)); if (it.type === 'poele') { mod.cyl(roofG, mat.metal, p.x, p.y, 9, base, t - 10); mod.cyl(roofG, mat.noir, p.x, p.y, 14, t - 10, t - 4); } else { box(roofG, wall, p.x - 28, p.y - 28, p.x + 28, p.y + 28, base, t - 14); box(roofG, mat.plan, p.x - 34, p.y - 34, p.x + 34, p.y + 34, t - 14, t - 6); box(roofG, mat.bois2, p.x - 12, p.y - 12, p.x + 12, p.y + 12, t - 6, t + 14); } roofTop = Math.max(roofTop, t);
     } }));
     ren.shadowMap.needsUpdate = true;
@@ -162,8 +164,7 @@ const View3D = (() => {
   }
   function buildLevel(i, z, holes) {
     const g = geo(), { mat, F } = mod, L = { i, z, H: doc.H || 250, name: levels()[i].name, g: new T.Group(), ceil: new T.Group(), shell: null, solids: [], blocks: [], stairs: [], rooms: [], hull: [] };
-    // un enclos entièrement bas (terrasse, balcon) n'a ni plafond ni toit
-    L.cov = g.outlines.filter(P => P.some((a, k) => { const b = P[(k + 1) % P.length], l = G.dist(a, b); return l > 1 && lowSpans(a, b).reduce((s, x) => s + (x[2] <= 130 ? x[1] - x[0] : 0), 0) < l - 45; }));
+    L.cov = roofParts();
     L.outs = g.outlines; L.g.position.y = z; world.add(L.g); L.g.add(L.ceil); H = L.H;
     const inside = P => c => c.every(p => G.inside(p, P));
     for (const r of g.rooms) { const n = nameOf(r), k = floorOf(r), m = mod.M(n && n.tint !== '#ffffff' ? n.tint : '#ffffff', { map: floors[k], roughness: k === 'parquet' ? .6 : .4 }); flat(L.g, toShape(r.poly, [...r.holes, ...holes.filter(inside(r.poly))]), m, .5); }
@@ -176,7 +177,7 @@ const View3D = (() => {
       const stair = FU.all[it.type].cat === 'Escaliers' && it.type !== 'trappe'; if (stair || ['poteau', 'gaine', 'cloture', 'grillage', 'muret', 'haie', 'abri'].includes(it.type)) L.blocks.push(it); if (stair) L.stairs.push(corners(it, -1));
     }
     const cm = new T.MeshStandardMaterial({ color: '#fbfaf7', side: T.DoubleSide, emissive: '#fbfaf7', emissiveIntensity: .28 });
-    for (const o of L.cov) { const m = flat(L.ceil, toShape(o, L.stairs.filter(inside(o))), cm, L.H); m.castShadow = true; }
+    for (const c of L.cov) { if (c.k && doc.roofs[c.k - 1].type === 'aucun') continue; const m = flat(L.ceil, toShape(c.P, L.stairs.filter(inside(c.P))), cm, c.top); m.castShadow = true; }
     for (const w of doc.walls) wallSolids(w, L.solids);
     L.hull = [...g.polys.values()].flat().concat(doc.items.flatMap(it => corners(it)));
     g.rooms.forEach((r, k) => L.rooms.push({ name: guess(r, k), area: r.area, poly: r.poly, label: r.label, go: startIn(r, L) }));
@@ -193,11 +194,11 @@ const View3D = (() => {
   }
   function levelWalls(L) {
     H = L.H; const top = mode !== 'walk' && !full && L.i === upto ? Math.min(CUT, H) : H, { mat, box, cyl } = mod, g = geo(); if (L.shell) { L.g.remove(L.shell); dispose(L.shell); } const shell = L.shell = new T.Group(); L.g.add(shell);
-    const inRoom = p => g.rooms.some(r => G.inside(p, r.poly));
+    const inRoom = p => g.rooms.some(r => G.inside(p, r.poly)), cap = roofOn || mode === 'walk' ? mat.mur : mat.coupe;
     for (const w of doc.walls) {
       const Q = g.polys.get(w.id); if (!Q) continue; const d = G.dirOf(w.a, w.b), l = G.len(w), n = { x: -d.y, y: d.x };
       const cut = s => [-1, 1].map(k => ({ x: w.a.x + d.x * s + n.x * k * G.half(w, k), y: w.a.y + d.y * s + n.y * k * G.half(w, k) })), A = [Q[0], Q[1]], Z = [Q[3], Q[2]];
-      const HW = wallH(w), part = (a, b, h0, h1) => { h1 = Math.min(h1, HW); if (b - a < .1 || h1 - h0 < .1) return; const p = a <= 0 ? A : cut(a), r = b >= l ? Z : cut(b); prism(shell, [p[0], p[1], r[1], r[0]], h0, Math.min(h1, top), mat.mur, h1 >= top ? mat.coupe : mat.mur); }; let s = 0;
+      const HW = wallH(w), part = (a, b, h0, h1) => { h1 = Math.min(h1, HW); if (b - a < .1 || h1 - h0 < .1) return; const p = a <= 0 ? A : cut(a), r = b >= l ? Z : cut(b); prism(shell, [p[0], p[1], r[1], r[0]], h0, Math.min(h1, top), mat.mur, h1 >= top ? cap : mat.mur); }; let s = 0;
       for (const o of openingsOf(w)) {
         const a = Math.max(s, o.pos - o.w / 2), b = Math.min(l, o.pos + o.w / 2), h0 = sillOf(o), h1 = Math.min(H - 5, HW, h0 + high(o)); if (h1 - h0 <= 10) continue; part(s, a, 0, H); part(a, b, 0, h0); part(a, b, h1, H); s = b;
         const X = openingXf(o), e = new T.Group(), W = o.w / 2, t = w.t / 2, D = Math.min(h1, top), P = mat.porte; e.position.set(X.x, 0, X.y); e.rotation.y = -Math.atan2(d.y, d.x); e.scale.set(o.fh ? -1 : 1, 1, o.fs ? -1 : 1); shell.add(e); doors.push(e);
@@ -211,7 +212,7 @@ const View3D = (() => {
       }
       part(s, l, 0, H);
     }
-    for (const Q of g.fills) { const z = Math.max(...Q.ws.map(wallH)); prism(shell, Q, 0, Math.min(z, top), mat.mur, z >= top ? mat.coupe : mat.mur); }
+    for (const Q of g.fills) { const z = Math.max(...Q.ws.map(wallH)); prism(shell, Q, 0, Math.min(z, top), mat.mur, z >= top ? cap : mat.mur); }
     shell.traverse(m => { if (m.material === mat.verre) m.castShadow = false; }); // le soleil passe par les vitres
     const kinds = new Map(g.rooms.map(r => [r, floorOf(r)])); amb.dress(shell, { H, top, walk: mode === 'walk' && show.ceil, low: L.i ? SLAB : 0, F: amb.faces(H, high, sillOf), facade: Murs.clean(doc.facade), plinth: r => kinds.get(r) !== 'beton' });
   }
@@ -282,8 +283,8 @@ const View3D = (() => {
     amb.sky.position.copy(cam.position); ren.render(scene, cam); const bl = await new Promise(r => ren.domElement.toBlob(r, 'image/png')); const x = await native.exportPng({ name: doc.name + ' 3D', bytes: new Uint8Array(await bl.arrayBuffer()) }); if (x && x.error) toast('Export impossible : ' + x.error); else if (x) toast(x.msg || 'Image 3D exportée');
   }
   function roofUI() {
-    const r = Roof.clean(doc.roof), sel1 = (k, t, O, v) => `<label>${t}<select data-g="${k}">${Object.entries(O).map(([a, b]) => `<option value="${a}"${a === v ? ' selected' : ''}>${b}</option>`).join('')}</select></label>`, rng = (k, t, a, b, s, u) => `<label>${t}<span><input type="range" data-g="${k}" min="${a}" max="${b}" step="${s}" value="${r[k]}"><output data-u="${u}">${r[k]}${u}</output></span></label>`, pans = r.type !== 'aucun' && r.type !== 'plat';
-    q('#v3g').innerHTML = sel1('type', 'Toit', Roof.TYPES, r.type) + (pans ? rng('pitch', 'Pente', 5, 60, 1, '°') + rng('over', 'Débord', 0, 100, 5, ' cm') + (r.type === 'p4' ? '' : r.type === 'p1' ? sel1('low', 'Côté le plus bas', Roof.SIDES, r.low) : sel1('dir', 'Faîtage', { auto: 'Automatique', x: 'Horizontal sur le plan', y: 'Vertical sur le plan' }, r.dir)) + sel1('cover', 'Couverture', Roof.COVERS, r.cover) : '') + (roofNote && pans ? `<p>${roofNote}</p>` : '') + sel1('site', 'Terrain', Roof.GROUNDS, doc.site || 'neutre') + '<p>Clôtures, allées, piscine ou arbres : dans le plan, catégorie Extérieur.</p>';
+    const RF = roofList(); roofSel = Math.min(roofSel, RF.length - 1); const r = RF[roofSel], sel1 = (k, t, O, v) => `<label>${t}<select data-g="${k}">${Object.entries(O).map(([a, b]) => `<option value="${a}"${a === v ? ' selected' : ''}>${b}</option>`).join('')}</select></label>`, rng = (k, t, a, b, s, u) => `<label>${t}<span><input type="range" data-g="${k}" min="${a}" max="${b}" step="${s}" value="${r[k]}"><output data-u="${u}">${r[k]}${u}</output></span></label>`, pans = r.type !== 'aucun' && r.type !== 'plat';
+    q('#v3g').innerHTML = `<label>Partie<select data-part>${RF.map((_, k) => `<option value="${k}"${k === roofSel ? ' selected' : ''}>${k ? 'Toit ' + (k + 1) : 'Toit principal'}</option>`).join('')}${RF.length < 6 ? '<option value="+">Ajouter un toit…</option>' : ''}</select></label>` + (roofSel ? `<div class="rms"><p>Pièces sous ce toit :</p>${LV.map(L => withLevel(L.i, () => geo().rooms.map((x, k) => `<label class="ck"><input type="checkbox" data-rm="${L.i}:${k}"${roofOf(x) === roofSel ? ' checked' : ''}>${esc(L.rooms[k] ? L.rooms[k].name : guess(x, k))}${LV.length > 1 ? ` <small>${esc(L.name)}</small>` : ''}</label>`).join(''))).join('')}</div>` : '') + sel1('type', 'Toit', Roof.TYPES, r.type) + (pans ? rng('pitch', 'Pente', 5, 60, 1, '°') + rng('over', 'Débord', 0, 100, 5, ' cm') + (r.type === 'p4' ? '' : r.type === 'p1' ? sel1('low', 'Côté le plus bas', Roof.SIDES, r.low) : sel1('dir', 'Faîtage', { auto: 'Automatique', x: 'Horizontal sur le plan', y: 'Vertical sur le plan' }, r.dir)) + sel1('cover', 'Couverture', Roof.COVERS, r.cover) : '') + (roofNote && pans ? `<p>${roofNote}</p>` : '') + (roofSel ? (r.type === 'aucun' ? '<p>Sans toit : la partie est à ciel ouvert.</p>' : '') + '<button class="b" data-rdel>Supprimer ce toit</button>' : '') + sel1('site', 'Terrain', Roof.GROUNDS, doc.site || 'neutre') + '<p>Clôtures, allées, piscine ou arbres : dans le plan, catégorie Extérieur.</p>';
   }
   const inView = P => { P.style.left = '0px'; const r = P.getBoundingClientRect(), k = Math.max(8 - r.left, Math.min(0, innerWidth - 8 - r.right)); P.style.left = k + 'px'; }; // menu entier dans l'écran
   function events() {
@@ -303,11 +304,16 @@ const View3D = (() => {
     document.addEventListener('pointerdown', e => { for (const k in pops) { const { B, P, shut } = pops[k]; if (!P.hidden && !P.contains(e.target) && !B.contains(e.target) && !q('#v3c').contains(e.target)) shut(); } if (!pop.hidden && !pop.contains(e.target) && e.target !== fb) closePop(); if (!rp.hidden && !rp.contains(e.target) && e.target !== rb) closeRoof(); });
     const rp = q('#v3g'), rb = q('#v3-g'), closeRoof = () => { rp.hidden = true; rb.setAttribute('aria-expanded', false); };
     rb.onclick = () => { closePop(); for (const k in pops) pops[k].shut(); if (!rp.hidden) return closeRoof(); roofUI(); rp.hidden = false; rb.setAttribute('aria-expanded', true); inView(rp); };
+    // la répartition des pièces change les plafonds : on reconstruit la maison sans bouger la caméra
+    const reRoof = () => { const keep = mode; build(); mode = keep; if (mode !== 'walk') { roofOn = full = true; upto = wl = LV.length - 1; } buildWalls(); buildRoof(); ui(); roofUI(); apply(); };
     rp.addEventListener('change', e => {
-      const f = e.target.dataset.g; if (!f) return; if (f === 'site') { doc.site = e.target.value; if (doc.site === 'neutre') delete doc.site; } else doc.roof = Roof.clean({ ...Roof.clean(doc.roof), [f]: f === 'pitch' || f === 'over' ? parseFloat(String(e.target.value).replace(',', '.')) : e.target.value });
-      commit(); if (f === 'site') { const o = world.getObjectByName('sol'); world.remove(o); dispose(o); ground(); } else { buildRoof(); if (mode !== 'walk' && doc.roof.type !== 'aucun') { const was = roofOn && f !== 'type'; roofOn = full = true; upto = wl = LV.length - 1; if (was) { buildWalls(); ui(); } else view('over'); } } roofUI(); apply();
+      if ('part' in e.target.dataset) { if (e.target.value === '+') { doc.roofs = [...(doc.roofs || []), Roof.clean({ ...roofList()[0], type: 'p1', pitch: 15 })]; roofSel = doc.roofs.length; commit(); toast('Coche les pièces qui sont sous ce toit'); } else roofSel = +e.target.value; roofUI(); inView(rp); return; }
+      if (e.target.dataset.rm) { const [i, k] = e.target.dataset.rm.split(':').map(Number), on = e.target.checked; withLevel(i, () => { const x = geo().rooms[k]; let n = nameOf(x); if (!n) { n = { x: x.label.x, y: x.label.y, name: '', tint: TINTS[0] }; doc.names.push(n); } if (on) n.toit = roofSel; else delete n.toit; }); commit(); reRoof(); return; }
+      const f = e.target.dataset.g; if (!f) return; if (f === 'site') { doc.site = e.target.value; if (doc.site === 'neutre') delete doc.site; } else { const nw = Roof.clean({ ...roofList()[roofSel], [f]: f === 'pitch' || f === 'over' ? parseFloat(String(e.target.value).replace(',', '.')) : e.target.value }); if (roofSel) doc.roofs[roofSel - 1] = nw; else doc.roof = nw; }
+      commit(); if (f === 'site') { const o = world.getObjectByName('sol'); world.remove(o); dispose(o); ground(); } else { if (f === 'type' && roofSel) return reRoof(); buildRoof(); if (mode !== 'walk' && roofList()[roofSel].type !== 'aucun') { const was = roofOn && f !== 'type'; roofOn = full = true; upto = wl = LV.length - 1; if (was) { buildWalls(); ui(); } else view('over'); } } roofUI(); apply();
     });
-    rp.addEventListener('input', e => { const s = e.target.parentNode.querySelector('output'); if (s) s.textContent = e.target.value + s.dataset.u; });
+    rp.addEventListener('click', e => { if (!e.target.closest('[data-rdel]')) return; const k = roofSel; for (const L of LV) withLevel(L.i, () => doc.names.forEach(n => { if (n.toit === k) delete n.toit; else if (n.toit > k) n.toit--; })); doc.roofs.splice(k - 1, 1); if (!doc.roofs.length) delete doc.roofs; roofSel = 0; commit(); reRoof(); });
+    rp.addEventListener('input', e => { if (!e.target.dataset.g) return; const s = e.target.parentNode.querySelector('output'); if (s) s.textContent = e.target.value + s.dataset.u; });
     cv.addEventListener('pointerdown', e => { if (document.activeElement) document.activeElement.blur(); if (mode === 'walk') { look = [e.clientX, e.clientY]; cv.setPointerCapture(e.pointerId); } });
     cv.addEventListener('pointermove', e => { if (!look || mode !== 'walk') return; yaw += (e.clientX - look[0]) * .0042; pitch = Math.max(-1.3, Math.min(1.3, pitch + (e.clientY - look[1]) * .0042)); look = [e.clientX, e.clientY]; dirty = true; });
     for (const n of ['pointerup', 'pointercancel']) cv.addEventListener(n, () => { look = null; });
@@ -317,7 +323,7 @@ const View3D = (() => {
     const on3 = (id, f) => { q(id).onclick = e => { e.currentTarget.blur(); f(); }; };
     on3('#v3-over', () => view('over')); on3('#v3-top', () => view('top')); on3('#v3-walk', () => { const li = roofOn ? 0 : upto; walk(defaultSpot(li), li); });
     q('#v3n').onclick = e => { const b = e.target.closest('[data-n]'); if (!b) return; b.blur(); const i = +b.dataset.n; if (mode === 'walk') walk(defaultSpot(i), i); else { roofOn = false; upto = wl = i; view(mode); } }; on3('#v3-cut', () => { full = roofOn = false; view(mode); }); on3('#v3-full', () => { full = true; roofOn = false; view(mode); });
-    on3('#v3-roof', () => { if (Roof.clean(doc.roof).type === 'aucun') { doc.roof = { ...doc.roof, type: 'p2' }; commit(); buildRoof(); } full = roofOn = true; upto = wl = LV.length - 1; view(mode); }); on3('#v3-img', shot);
+    on3('#v3-roof', () => { if (roofList().every(r => r.type === 'aucun')) { doc.roof = { ...doc.roof, type: 'p2' }; commit(); buildRoof(); } full = roofOn = true; upto = wl = LV.length - 1; view(mode); }); on3('#v3-img', shot);
     q('#v3h').onchange = e => { const v = parseFloat(e.target.value.replace(',', '.')), h = v > 0 && v < 10 ? v * 100 : v; if (!(h >= 180 && h <= 1000)) { toast('Hauteur entre 180 et 1000 cm'); ui(); return; } const li = top3(); if (li === (doc.lv ? doc.cur : 0)) doc.H = Math.round(h); else doc.lv[li].H = Math.round(h); commit(); const m = mode; build(); upto = wl = li; if (m === 'walk') { mode = 'over'; walk(defaultSpot(li), li); } else view(m); };
     q('#v3h').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); }; new ResizeObserver(() => { if (opened) size(); }).observe(q('#v3s'));
   }
