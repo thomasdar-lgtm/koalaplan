@@ -2,7 +2,7 @@
 // Vue 3D du plan ouvert. Se charge à la première ouverture ; reconstruite à chaque fois depuis `doc`.
 const View3D = (() => {
   const CUT = 130, EYE = 162, q = s => document.querySelector(s);
-  let T, mod, ren, scene, cam, orb, hemi, sun, world = null, opened = false, mode = 'over', full = false, H = 250, yaw = 0, pitch = 0, look = null, dirty = true, last = 0, raf = 0, C = null, R = 1, solids = [], blocks = [], labels = [], spots = [], outline = [], ceil = null, shell = null, floors = {}, hull = [];
+  let T, mod, ren, scene, cam, orb, hemi, sun, world = null, opened = false, mode = 'over', full = false, roofOn = false, H = 250, yaw = 0, pitch = 0, look = null, dirty = true, last = 0, raf = 0, C = null, R = 1, solids = [], blocks = [], labels = [], spots = [], outline = [], ceil = null, shell = null, floors = {}, hull = [];
   const keys = new Set(), tmp = []; let furn = [], doors = [];
   // affichage choisi par l'utilisateur, gardé d'une ouverture à l'autre
   const show = { cats: {}, labels: true, doors: true, ceil: true, shadow: true };
@@ -10,7 +10,9 @@ const View3D = (() => {
   const catOn = c => show.cats[c] !== false;
   function apply() {
     if (!world) return; for (const o of furn) o.visible = catOn(o.userData.cat); for (const e of doors) e.visible = show.doors;
-    q('#v3l').classList.toggle('off', !show.labels); for (const L of LV) L.ceil.visible = mode === 'walk' && L.i === wl && show.ceil; sun.castShadow = show.shadow; ren.shadowMap.needsUpdate = true; dirty = true;
+    const w = mode === 'walk'; q('#v3l').classList.toggle('off', !show.labels || roofOn);
+    for (const L of LV) { L.ceil.visible = w && L.i === wl && show.ceil; L.g.visible = (w && show.ceil) || L.i <= top3(); } // en visite, la maison entière existe autour de soi
+    if (roofG) roofG.visible = w ? show.ceil : roofOn; scene.background.set(w ? '#bcdaf2' : '#dfe7f1'); sun.castShadow = show.shadow; ren.shadowMap.needsUpdate = true; dirty = true;
     try { localStorage.setItem('kp3d', JSON.stringify(show)); } catch (e) { /* sans stockage, le choix vaut pour cette fois */ }
   }
   function filters() {
@@ -30,7 +32,7 @@ const View3D = (() => {
     sun = new T.DirectionalLight('#fff1d8', 2.3); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0006; sun.shadow.normalBias = .02; scene.add(sun, sun.target);
     for (const [c, i, p] of [['#dfe9ff', .7, [6, 5, -3]], ['#fff3df', .45, [-2, 3, -8]]]) { const l = new T.DirectionalLight(c, i); l.position.set(...p); scene.add(l); }
     cam = new T.PerspectiveCamera(35, 1, .05, 400); orb = new T.OrbitControls(cam, ren.domElement); Object.assign(orb, { maxPolarAngle: 1.5, minDistance: 1.5, enableDamping: !matchMedia('(prefers-reduced-motion:reduce)').matches, screenSpacePanning: false }); orb.addEventListener('change', () => { dirty = true; });
-    floors = { parquet: tex('parquet'), carrelage: tex('carrelage'), beton: tex('beton') }; events();
+    floors = { parquet: tex('parquet'), carrelage: tex('carrelage'), beton: tex('beton') }; covers = { tuile: cover('tuile'), ardoise: cover('ardoise'), zinc: cover('zinc'), herbe: cover('herbe'), grain: cover('grain') }; events();
   }
   function tex(kind) {
     const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = c.height = 512; let s = 11; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647;
@@ -39,6 +41,16 @@ const View3D = (() => {
       for (let k = 0; k < 6; k++) { const v = y + 6 + rnd() * 52; g.beginPath(); g.moveTo(x + 4, v); g.bezierCurveTo(x + 80, v + 5 * rnd(), x + 170, v - 5 * rnd(), x + 252, v); g.stroke(); } g.strokeStyle = 'rgba(80,50,20,.38)'; g.strokeRect(x, y, 256, 64);
     } else if (kind === 'carrelage') { g.fillStyle = '#b9c6d0'; g.fillRect(0, 0, 512, 512); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { g.fillStyle = `hsl(205 24% ${87 + rnd() * 4}%)`; g.fillRect(i * 128 + 2, j * 128 + 2, 124, 124); } } else { g.fillStyle = '#c4c7cb'; g.fillRect(0, 0, 512, 512); for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(${rnd() > .5 ? '255,255,255' : '70,75,85'},.10)`; g.fillRect(rnd() * 512, rnd() * 512, 2 + rnd() * 4, 2 + rnd() * 3); } }
     const t = new T.CanvasTexture(c), k = kind === 'parquet' ? 160 : 120; t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(1 / k, 1 / k); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t;
+  }
+
+  // textures claires, teintées par la couleur de la matière
+  function cover(kind) {
+    const c = document.createElement('canvas'), g = c.getContext('2d'), N = 512; c.width = c.height = N; let s = 7; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647, grey = v => `rgb(${v},${v},${v})`; g.fillStyle = '#fff'; g.fillRect(0, 0, N, N);
+    if (kind === 'tuile') for (let r = 0; r < 8; r++) for (let i = 0; i < 16; i++) { const x = i * 32, y = r * 64, k = 226 + rnd() * 29, L = g.createLinearGradient(x, 0, x + 32, 0); L.addColorStop(0, grey(k * .62)); L.addColorStop(.45, grey(k)); L.addColorStop(.8, grey(k * .9)); L.addColorStop(1, grey(k * .55)); g.fillStyle = L; g.fillRect(x, y, 32, 64); g.fillStyle = 'rgba(30,10,0,.32)'; g.fillRect(x, y + 58, 32, 6); }
+    if (kind === 'ardoise') for (let r = 0; r < 16; r++) for (let i = -1; i < 11; i++) { const x = i * 51.2 + (r % 2 ? 25.6 : 0), y = r * 32; g.fillStyle = grey(205 + rnd() * 50); g.fillRect(x, y, 51.2, 32); g.strokeStyle = 'rgba(0,0,0,.4)'; g.lineWidth = 2; g.strokeRect(x, y, 51.2, 32); }
+    if (kind === 'zinc') for (let i = 0; i < 4; i++) { g.fillStyle = grey(236 + rnd() * 16); g.fillRect(i * 128, 0, 128, N); g.fillStyle = 'rgba(0,0,0,.34)'; g.fillRect(i * 128, 0, 5, N); g.fillStyle = '#fff'; g.fillRect(i * 128 + 5, 0, 4, N); }
+    if (kind === 'herbe' || kind === 'grain') for (let i = 0; i < 9000; i++) { g.fillStyle = rnd() > .5 ? 'rgba(255,255,255,.16)' : 'rgba(20,40,10,.10)'; const x = rnd() * N, y = rnd() * N; if (kind === 'herbe') g.fillRect(x, y, 2, 4 + rnd() * 9); else g.fillRect(x, y, 3 + rnd() * 4, 3 + rnd() * 3); }
+    const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; if (kind === 'herbe' || kind === 'grain') t.repeat.set(1 / 300, 1 / 300); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t;
   }
 
   /* ---------- Construction ---------- */
@@ -59,6 +71,7 @@ const View3D = (() => {
     return doc.items.some(i => ['wc', 'wcsuspendu', 'douche', 'douche2', 'baignoire', 'baignoireangle', 'baignoireilot', 'lavelinge'].includes(i.type) && G.inside(i, r.poly)) ? 'carrelage' : 'parquet';
   }
   function corners(i, k = 0) { return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => itemCorner({ ...i, w: i.w + k, h: i.h + k }, a, b)); }
+  let roofG = null, roofTop = 0, roofNote = '', covers = {};
   let LV = [], upto = 0, wl = 0; // niveaux construits, niveau du haut affiché, niveau visité
   const top3 = () => (mode === 'walk' ? wl : upto);
   function build() {
@@ -66,15 +79,61 @@ const View3D = (() => {
     let bb = null; for (let i = 0; i < n; i++) { const b = withLevel(i, () => bounds(false)); if (b) bb = bb ? (() => { const x = Math.min(bb.x, b.x), y = Math.min(bb.y, b.y); return { x, y, w: Math.max(bb.x + bb.w, b.x + b.w) - x, h: Math.max(bb.y + bb.h, b.y + b.h) - y }; })() : b; }
     bb = bb || { x: 0, y: 0, w: 400, h: 400 }; C = { x: bb.x + bb.w / 2, y: bb.y + bb.h / 2 }; R = Math.max(2, Math.hypot(bb.w, bb.h) / 200);
     furn = []; world = new T.Group(); world.scale.setScalar(.01); world.position.set(-C.x / 100, 0, -C.y / 100); scene.add(world);
-    const gr = new T.Mesh(new T.PlaneGeometry(40000, 40000), mod.M('#b4c1d2', { roughness: 1 })); gr.rotation.x = -Math.PI / 2; gr.position.set(C.x, -.6, C.y); gr.receiveShadow = true; world.add(gr);
+    roofG = null; ground(bb);
     LV = []; let z = 0; for (let i = 0; i < n; i++) { const L = withLevel(i, () => buildLevel(i, z, i ? LV[i - 1].stairs : [])); LV.push(L); z += L.H + SLAB; }
     hull = LV.flatMap(L => L.hull); if (!hull.length) hull = [{ x: bb.x, y: bb.y }, { x: bb.x + bb.w, y: bb.y + bb.h }];
     upto = wl = doc.lv ? Math.min(doc.cur, n - 1) : 0;
     const S = R * 1.15 + z / 200; Object.assign(sun.shadow.camera, { left: -S, right: S, top: S, bottom: -S, near: .5, far: R * 6 + z / 50 }); sun.shadow.camera.updateProjectionMatrix(); sun.position.set(-R * .95, R * 1.75 + z / 100, R * .7); orb.maxDistance = R * 9;
   }
+  /* ---------- Terrain et toit ---------- */
+  const GCOL = { pelouse: ['#6b8f55', 'herbe'], gravier: ['#cfcac0', 'grain'], sable: ['#e3d2ac', 'grain'] };
+  function ground(bb) {
+    const k = GCOL[doc.site], M = k ? mod.M(k[0], { map: covers[k[1]], roughness: 1 }) : mod.M('#b4c1d2', { roughness: 1 }), geo = new T.PlaneGeometry(40000, 40000), uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 40000, uv.getY(i) * 40000);
+    const gr = new T.Mesh(geo, M); gr.rotation.x = -Math.PI / 2; gr.position.set(C.x, -.6, C.y); gr.receiveShadow = true; gr.name = 'sol'; world.add(gr); void bb;
+  }
+  const v3 = (p, h) => new T.Vector3(p.x, h, p.y);
+  // solide entre deux polygones convexes de même nombre de points ; uv(p) facultatif pour la première face
+  function solid(p, A, B, mA, mS, uv) {
+    const v = [], u = [], n = A.length, put = a => { v.push(a.x, a.y, a.z); const t = uv ? uv(a) : [0, 0]; u.push(t[0], t[1]); };
+    for (let i = 1; i < n - 1; i++) { put(A[0]); put(A[i]); put(A[i + 1]); } const nt = v.length / 3;
+    for (let i = 1; i < n - 1; i++) { put(B[0]); put(B[i + 1]); put(B[i]); }
+    for (let i = 0; i < n; i++) { const j = (i + 1) % n; put(A[i]); put(B[i]); put(B[j]); put(A[i]); put(B[j]); put(A[j]); }
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(v, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(u, 2)); g.computeVertexNormals(); g.addGroup(0, nt, 0); g.addGroup(nt, v.length / 3 - nt, 1);
+    const o = new T.Mesh(g, [mA, mS]); o.castShadow = o.receiveShadow = true; p.add(o); return o;
+  }
+  const CCOL = { tuile: '#c4694a', claire: '#dba27c', ardoise: '#66717f', zinc: '#aab4bf' };
+  function buildRoof() {
+    if (roofG) { world.remove(roofG); dispose(roofG); } roofG = new T.Group(); world.add(roofG); roofTop = 0; roofNote = '';
+    const o = Roof.clean(doc.roof), { mat, box } = mod, ds = { side: T.DoubleSide }, top = mod.M(CCOL[o.cover], { map: covers[o.cover === 'claire' ? 'tuile' : o.cover], roughness: o.cover === 'zinc' ? .45 : .9, metalness: o.cover === 'zinc' ? .35 : 0, ...ds }), edge = mod.M('#f4f1ea', ds), wall = mod.M('#f5f3ee', ds), TH = 14, all = [];
+    LV.forEach((L, i) => {
+      const above = i + 1 < LV.length ? LV[i + 1].outs : [], z = L.z + L.H, room = LV[i + 1] ? Math.min(150, LV[i + 1].H - 60) : 1e9;
+      for (const P of L.outs) {
+        const r = Roof.roofFor(P, above, o, room); if (r.fallback) roofNote = r.fallback === 'plat' ? 'Contour en biais : toit plat à cet endroit.' : 'Contour en biais : toit à 4 pans à cet endroit.';
+        if (r.flat) { flatRoof(P, above, z, edge); roofTop = Math.max(roofTop, z + 45); all.push({ r, z }); continue; }
+        for (const s of r.slopes) {
+          const al = { x: -s.up.y, y: s.up.x }, f = Math.hypot(1, s.h(s.up) - s.h({ x: 0, y: 0 })), A = s.poly.map(p => v3(p, z + s.h(p) + TH)), B = s.poly.map(p => v3(p, z + s.h(p))); solid(roofG, A, B, top, edge, a => [(a.x * al.x + a.z * al.y) / 200, (a.x * s.up.x + a.z * s.up.y) * f / 200]);
+          for (const a of A) roofTop = Math.max(roofTop, a.y);
+        }
+        for (const e of r.ends) if (e.line.length > 2) solid(roofG, e.line.map(([p, h]) => v3(p, z + h)), e.line.map(([p, h]) => v3({ x: p.x + e.in.x * 18, y: p.y + e.in.y * 18 }, z + h)), wall, wall);
+        all.push({ r, z });
+      }
+    });
+    if (o.type !== 'aucun') LV.forEach((L, i) => withLevel(i, () => { for (const it of doc.items) if (it.type === 'cheminee' || it.type === 'poele') { // conduit au-dessus du toit
+      const p = itemCorner(it, 0, -.4); let h = null, base = 0; for (const a of all) { const k = a.r.flat ? (LV.some(l => l.outs.some(q => G.inside(p, q)) && Math.abs(l.z + l.H - a.z) < 1) ? 20 : null) : Roof.heightAt(a.r, p); if (k != null && a.z + k > (h || 0)) { h = a.z + k; base = a.z; } }
+      if (h == null) continue; const t = Math.max(h + 90, Math.min(roofTop + 40, h + 200)); if (it.type === 'poele') { mod.cyl(roofG, mat.metal, p.x, p.y, 9, base, t - 10); mod.cyl(roofG, mat.noir, p.x, p.y, 14, t - 10, t - 4); } else { box(roofG, wall, p.x - 28, p.y - 28, p.x + 28, p.y + 28, base, t - 14); box(roofG, mat.plan, p.x - 34, p.y - 34, p.x + 34, p.y + 34, t - 14, t - 6); box(roofG, mat.bois2, p.x - 12, p.y - 12, p.x + 12, p.y + 12, t - 6, t + 14); } roofTop = Math.max(roofTop, t);
+    } }));
+    ren.shadowMap.needsUpdate = true;
+  }
+  function flatRoof(P, above, z, edge) {
+    const sl = new T.Mesh(new T.ExtrudeGeometry(toShape(P), { depth: 18, bevelEnabled: false }), mod.M('#c9ccd1')); sl.rotation.x = -Math.PI / 2; sl.position.y = z + .2; sl.castShadow = sl.receiveShadow = true; roofG.add(sl);
+    const Q = G.area(P) < 0 ? P.slice().reverse() : P; Q.forEach((a, i) => { // acrotère, sauf contre un étage
+      const b = Q[(i + 1) % Q.length], d = G.dirOf(a, b), l = G.dist(a, b), n = { x: -d.y, y: d.x }, at = (s, k) => ({ x: a.x + d.x * s + n.x * k, y: a.y + d.y * s + n.y * k }), N = Math.max(1, Math.round(l / 15)); let s0 = null;
+      for (let j = 0; j <= N; j++) { const m = (j + .5) * l / N, on = j < N && !above.some(q => G.inside(at(m, 10), q) || G.inside(at(m, -10), q)); if (on && s0 == null) s0 = j * l / N; if (!on && s0 != null) { const s1 = j * l / N, F = [at(s0, 0), at(s1, 0), at(s1, 20), at(s0, 20)]; solid(roofG, F.map(p => v3(p, z + 45)), F.map(p => v3(p, z)), edge, edge); s0 = null; } }
+    });
+  }
   function buildLevel(i, z, holes) {
     const g = geo(), { mat, F } = mod, L = { i, z, H: doc.H || 250, name: levels()[i].name, g: new T.Group(), ceil: new T.Group(), shell: null, solids: [], blocks: [], stairs: [], rooms: [], hull: [] };
-    L.g.position.y = z; world.add(L.g); L.g.add(L.ceil); H = L.H;
+    L.outs = g.outlines; L.g.position.y = z; world.add(L.g); L.g.add(L.ceil); H = L.H;
     const inside = P => c => c.every(p => G.inside(p, P));
     for (const r of g.rooms) { const n = nameOf(r), k = floorOf(r), m = mod.M(n && n.tint !== '#ffffff' ? n.tint : '#ffffff', { map: floors[k], roughness: k === 'parquet' ? .6 : .4 }); flat(L.g, toShape(r.poly, [...r.holes, ...holes.filter(inside(r.poly))]), m, .5); }
     for (const o of g.outlines) {
@@ -83,7 +142,7 @@ const View3D = (() => {
     }
     for (const it of doc.items) {
       const o = new T.Group(), s = new T.Group(); o.position.set(it.x, 0, it.y); o.rotation.y = -it.rot * Math.PI / 180; if (it.flip) o.scale.x = -1; s.position.z = -it.h / 2; o.add(s); L.g.add(o); o.userData.cat = FU.all[it.type].cat; furn.push(o); mod.F[it.type](s, it.w, it.h, L.H, L.H);
-      const stair = FU.all[it.type].cat === 'Escaliers' && it.type !== 'trappe'; if (stair || it.type === 'poteau' || it.type === 'gaine') L.blocks.push(it); if (stair) L.stairs.push(corners(it, -1));
+      const stair = FU.all[it.type].cat === 'Escaliers' && it.type !== 'trappe'; if (stair || ['poteau', 'gaine', 'cloture', 'grillage', 'muret', 'haie', 'abri'].includes(it.type)) L.blocks.push(it); if (stair) L.stairs.push(corners(it, -1));
     }
     const cm = new T.MeshStandardMaterial({ color: '#fbfaf7', side: T.DoubleSide, emissive: '#fbfaf7', emissiveIntensity: .28 });
     for (const o of g.outlines) { const m = flat(L.ceil, toShape(o, L.stairs.filter(inside(o))), cm, L.H); m.castShadow = true; }
@@ -97,7 +156,8 @@ const View3D = (() => {
   function wallSolids(w, out) { const B = body(w), d = G.dirOf(B.a, B.b), l = G.len(w), at = s => ({ x: B.a.x + d.x * s, y: B.a.y + d.y * s }); let s = 0; for (const o of openingsOf(w)) { if (o.kind === 'fenetre') continue; const m = o.pos - o.w / 2; if (o.kind !== 'baie') { if (m > s) out.push([at(s), at(m), w.t / 2]); s = o.pos + o.w / 2; } } if (l > s) out.push([at(s), at(l), w.t / 2]); }
   function buildWalls() {
     doors = [];
-    for (const L of LV) { L.g.visible = L.i <= top3(); withLevel(L.i, () => levelWalls(L)); }
+    for (const L of LV) withLevel(L.i, () => levelWalls(L));
+    if (!roofG) buildRoof();
     places(LV[top3()]); hemi.intensity = mode === 'walk' ? 2.7 : 1.9; apply();
   }
   function levelWalls(L) {
@@ -142,26 +202,37 @@ const View3D = (() => {
     const k = has('plaque', 'evier', 'evier2', 'cuisiniere', 'frigo', 'frigous'), s = has('canape', 'canape2', 'canapeangle', 'meridienne', 'fauteuil', 'tv'); if (k && s) return 'Séjour et cuisine'; if (k) return 'Cuisine'; if (s) return 'Séjour';
     if (has('bureau', 'bureauangle')) return 'Bureau'; if (has('voiture', 'moto')) return 'Garage'; if (has('escalier', 'escalierquart', 'escalierdemi', 'colimacon')) return 'Escalier'; return r.area < 600 * 100 && doc.openings.filter(o => wallOf(o) && G.edgeDist(openingXf(o), r.poly) < 30).length > 1 ? 'Dégagement' : 'Pièce ' + (i + 1);
   }
+  // point de vue dans le jardin, face à la maison, sans clôture ni haie entre les deux
+  function outside(L) {
+    const P = L.outs.flat(); if (!P.length) return null; const xs = P.map(p => p.x), ys = P.map(p => p.y), c = { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 }, rx = (Math.max(...xs) - Math.min(...xs)) / 2, ry = (Math.max(...ys) - Math.min(...ys)) / 2;
+    const its = withLevel(L.i, () => doc.items.filter(i => !FU.all[i.type].low)), bad = p => L.blocks.some(i => inItem(p, i, 14)) || its.some(i => i.type !== 'pergola' && inItem(p, i, 25));
+    for (const m of [900, 700, 500, 350, 200]) for (const k of [2, 1, 3, 14, 6, 15, 5, 0, 8, 4, 12, 10, 13, 11, 9, 7]) {
+      const a = k * Math.PI / 8 + .2, u = { x: Math.cos(a), y: Math.sin(a) }, e = 1 / Math.max(Math.abs(u.x) / rx, Math.abs(u.y) / ry), at = d => ({ x: c.x + u.x * (e + d), y: c.y + u.y * (e + d) }); if (L.outs.some(o => G.inside(at(m), o))) continue; let ok = true;
+      for (let d = 60; d <= m + 60 && ok; d += 12) ok = !bad(at(d)); if (ok) { const p = at(m); return [p.x, p.y, c.x, c.y]; }
+    }
+    return null;
+  }
   function places(L) {
     const Lb = q('#v3l'), B = q('#v3r'); Lb.textContent = ''; B.textContent = ''; labels = []; spots = []; if (!L) return;
     for (const r of L.rooms) { const a = document.createElement('button'), s = document.createElement('span'), c = document.createElement('button'); spots.push({ go: r.go, area: r.area }); a.className = 'lb'; a.title = 'Visiter : ' + r.name; a.append(r.name); s.textContent = m2(r.area); a.append(s); a.onclick = () => walk(r.go, L.i); Lb.append(a); labels.push({ b: a, p: pt(r.label.x, r.label.y, L.z + 60) }); c.textContent = r.name; c.onclick = () => { walk(r.go, L.i); c.blur(); }; B.append(c); }
+    const o = !L.i && outside(L); if (o) { const c = document.createElement('button'); c.textContent = 'Dehors'; c.dataset.out = 1; c.onclick = () => { walk(o, 0); pitch = .04; c.blur(); }; B.append(c); }
   }
   /* ---------- Vues ---------- */
   function ui() {
-    for (const m of ['over', 'top', 'walk']) q('#v3-' + m).setAttribute('aria-pressed', mode === m); q('#v3-cut').setAttribute('aria-pressed', !full); q('#v3-full').setAttribute('aria-pressed', full);
-    const w = mode === 'walk', n = q('#v3n'); n.hidden = LV.length < 2; n.innerHTML = LV.map(L => `<button data-n="${L.i}" aria-pressed="${L.i === top3()}">${esc(L.name)}</button>`).join(''); q('#v3p').hidden = !(w && document.body.classList.contains('touch')); q('#v3w').hidden = w; q('#v3l').hidden = w; q('#v3r').hidden = !w; q('#v3h').value = Math.round((LV[top3()] || {}).H || 250); q('#v3t').textContent = w ? 'Glisser pour regarder autour. Avancer avec les flèches ou ZQSD.' : 'Glisser pour tourner, clic droit pour déplacer, molette pour zoomer. Cliquer un nom de pièce pour y entrer.';
+    for (const m of ['over', 'top', 'walk']) q('#v3-' + m).setAttribute('aria-pressed', mode === m); q('#v3-cut').setAttribute('aria-pressed', !full); q('#v3-full').setAttribute('aria-pressed', full && !roofOn); q('#v3-roof').setAttribute('aria-pressed', roofOn);
+    const w = mode === 'walk', n = q('#v3n'); n.hidden = LV.length < 2; n.innerHTML = LV.map(L => `<button data-n="${L.i}" aria-pressed="${L.i === top3() && !(roofOn && !w)}">${esc(L.name)}</button>`).join(''); q('#v3p').hidden = !(w && document.body.classList.contains('touch')); q('#v3w').hidden = w; q('#v3l').hidden = w; q('#v3r').hidden = !w; q('#v3h').value = Math.round((LV[top3()] || {}).H || 250); q('#v3t').textContent = w ? 'Glisser pour regarder autour. Avancer avec les flèches ou ZQSD.' : 'Glisser pour tourner, clic droit pour déplacer, molette pour zoomer. Cliquer un nom de pièce pour y entrer.';
   }
   function frame(dir) {
     cam.fov = 35; cam.updateProjectionMatrix(); const c = pt(C.x, C.y, (LV[upto] || { z: 0 }).z + 40), t = Math.tan(cam.fov * Math.PI / 360), d = dir.normalize(); cam.position.copy(c).addScaledVector(d, 10); cam.lookAt(c); cam.updateMatrixWorld();
-    const X = new T.Vector3().setFromMatrixColumn(cam.matrixWorld, 0), U = new T.Vector3().setFromMatrixColumn(cam.matrixWorld, 1), P3 = LV.filter(L => L.i <= upto).flatMap(L => (L.hull.length ? L.hull : hull).flatMap(p => [pt(p.x, p.y, L.z), pt(p.x, p.y, L.z + (full || L.i < upto ? L.H : CUT))])), mid = A => { const v = P3.map(p => p.clone().sub(c).dot(A)); return (Math.min(...v) + Math.max(...v)) / 2; }, mx = mid(X), mu = mid(U); c.addScaledVector(X, mx).addScaledVector(U, mu); let need = 1;
+    const X = new T.Vector3().setFromMatrixColumn(cam.matrixWorld, 0), U = new T.Vector3().setFromMatrixColumn(cam.matrixWorld, 1), P3 = LV.filter(L => L.i <= upto).flatMap(L => (L.hull.length ? L.hull : hull).flatMap(p => [pt(p.x, p.y, L.z), pt(p.x, p.y, L.z + (full || L.i < upto ? L.H : CUT))])).concat(roofOn ? hull.map(p => pt((p.x + C.x) / 2, (p.y + C.y) / 2, roofTop)) : []), mid = A => { const v = P3.map(p => p.clone().sub(c).dot(A)); return (Math.min(...v) + Math.max(...v)) / 2; }, mx = mid(X), mu = mid(U); c.addScaledVector(X, mx).addScaledVector(U, mu); let need = 1;
     for (const p of P3) { const v = p.sub(c), f = v.dot(d); need = Math.max(need, f + Math.abs(v.dot(U)) / t, f + Math.abs(v.dot(X)) / (t * cam.aspect)); } orb.target.copy(c); cam.position.copy(c).addScaledVector(d, need * 1.1); orb.update(); dirty = true;
   }
-  function view(m) { mode = m; keys.clear(); orb.enabled = true; buildWalls(); ui(); frame(m === 'top' ? new T.Vector3(0, 1, .001) : new T.Vector3(-.3, 1, .62)); }
+  function view(m) { mode = m; keys.clear(); orb.enabled = true; buildWalls(); ui(); frame(m === 'top' ? new T.Vector3(0, 1, .001) : roofOn ? new T.Vector3(-.62, .7, 1) : new T.Vector3(-.3, 1, .62)); }
   function walk(go, li = wl) {
     const was = mode, chg = li !== wl; wl = li; mode = 'walk'; keys.clear(); orb.enabled = false; if (was !== 'walk' || chg) buildWalls(); const [x, y, lx, ly] = go, rm = LV[wl].rooms.find(r => G.inside({ x, y }, r.poly)); cam.fov = rm && rm.area < 40000 ? 82 : 66; cam.updateProjectionMatrix(); cam.position.copy(pt(x, y, LV[wl].z + EYE)); yaw = Math.atan2(-(lx - x), -(ly - y)); pitch = rm && rm.area < 40000 ? -.5 : -.2; ui(); dirty = true;
   }
   const defaultSpot = (li = wl) => { const r = (LV[li] || LV[0]).rooms.slice().sort((a, b) => b.area - a.area)[0]; return r ? r.go : [C.x, C.y + R * 60, C.x, C.y]; };
-  function free(x, y, L = LV[wl]) { const p = { x, y }; return !L.solids.some(([a, b, h]) => G.project(p, a, b).d < h + 18) && !L.blocks.some(i => catOn(FU.all[i.type].cat) && inItem(p, i, 14)); }
+  function free(x, y, L = LV[wl]) { const p = { x, y }; return (!L.i || L.outs.some(o => G.inside(p, o))) && !L.solids.some(([a, b, h]) => G.project(p, a, b).d < h + 18) && !L.blocks.some(i => catOn(FU.all[i.type].cat) && inItem(p, i, 14)); }
   function step(dt) {
     if (mode !== 'walk' || !keys.size) return; const f = keys.has('f') - keys.has('b'), s = keys.has('r') - keys.has('l'); if (!f && !s) return; const v = 165 * dt / Math.hypot(f, s), dx = (-Math.sin(yaw) * f + Math.cos(yaw) * s) * v, dy = (-Math.cos(yaw) * f - Math.sin(yaw) * s) * v; let x = cam.position.x * 100 + C.x, y = cam.position.z * 100 + C.y; const stuck = !free(x, y);
     if (stuck || free(x + dx, y)) x += dx; if (stuck || free(x, y + dy)) y += dy; cam.position.copy(pt(x, y, LV[wl].z + EYE)); dirty = true;
@@ -174,29 +245,41 @@ const View3D = (() => {
   async function shot() {
     ren.render(scene, cam); const bl = await new Promise(r => ren.domElement.toBlob(r, 'image/png')); const x = await native.exportPng({ name: doc.name + ' 3D', bytes: new Uint8Array(await bl.arrayBuffer()) }); if (x && x.error) toast('Export impossible : ' + x.error); else if (x) toast(x.msg || 'Image 3D exportée');
   }
+  function roofUI() {
+    const r = Roof.clean(doc.roof), sel1 = (k, t, O, v) => `<label>${t}<select data-g="${k}">${Object.entries(O).map(([a, b]) => `<option value="${a}"${a === v ? ' selected' : ''}>${b}</option>`).join('')}</select></label>`, rng = (k, t, a, b, s, u) => `<label>${t}<span><input type="range" data-g="${k}" min="${a}" max="${b}" step="${s}" value="${r[k]}"><output data-u="${u}">${r[k]}${u}</output></span></label>`, pans = r.type !== 'aucun' && r.type !== 'plat';
+    q('#v3g').innerHTML = sel1('type', 'Toit', Roof.TYPES, r.type) + (pans ? rng('pitch', 'Pente', 5, 60, 1, '°') + rng('over', 'Débord', 0, 100, 5, ' cm') + (r.type === 'p4' ? '' : sel1('dir', 'Faîtage', { auto: 'Automatique', x: 'Horizontal sur le plan', y: 'Vertical sur le plan' }, r.dir)) + sel1('cover', 'Couverture', Roof.COVERS, r.cover) : '') + (roofNote && pans ? `<p>${roofNote}</p>` : '') + sel1('site', 'Terrain', Roof.GROUNDS, doc.site || 'neutre') + '<p>Clôtures, allées, piscine ou arbres : dans le plan, catégorie Extérieur.</p>';
+  }
   function events() {
     const cv = ren.domElement, K = { ArrowUp: 'f', KeyW: 'f', ArrowDown: 'b', KeyS: 'b', ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r' };
     const pop = q('#v3f'), fb = q('#v3-f'), closePop = () => { pop.hidden = true; fb.setAttribute('aria-expanded', false); };
     fb.onclick = e => { e.stopPropagation(); if (pop.hidden) { filters(); pop.hidden = false; fb.setAttribute('aria-expanded', true); } else closePop(); };
     pop.addEventListener('change', e => { const f = e.target.dataset.f; if (!f) return; const v = e.target.checked; if (f === 'all') for (const c of FU.cats) show.cats[c] = v; else if (f.startsWith('cat:')) show.cats[f.slice(4)] = v; else show[f] = v; filters(); apply(); if (f === 'labels' || f === 'doors') return; });
-    document.addEventListener('pointerdown', e => { if (!pop.hidden && !pop.contains(e.target) && e.target !== fb) closePop(); });
+    document.addEventListener('pointerdown', e => { if (!pop.hidden && !pop.contains(e.target) && e.target !== fb) closePop(); if (!rp.hidden && !rp.contains(e.target) && e.target !== rb) closeRoof(); });
+    const rp = q('#v3g'), rb = q('#v3-g'), closeRoof = () => { rp.hidden = true; rb.setAttribute('aria-expanded', false); };
+    rb.onclick = () => { closePop(); if (!rp.hidden) return closeRoof(); roofUI(); rp.hidden = false; rb.setAttribute('aria-expanded', true); };
+    rp.addEventListener('change', e => {
+      const f = e.target.dataset.g; if (!f) return; if (f === 'site') { doc.site = e.target.value; if (doc.site === 'neutre') delete doc.site; } else doc.roof = Roof.clean({ ...Roof.clean(doc.roof), [f]: f === 'pitch' || f === 'over' ? parseFloat(String(e.target.value).replace(',', '.')) : e.target.value });
+      commit(); if (f === 'site') { const o = world.getObjectByName('sol'); world.remove(o); dispose(o); ground(); } else { buildRoof(); if (mode !== 'walk' && doc.roof.type !== 'aucun') { const was = roofOn && f !== 'type'; roofOn = full = true; upto = wl = LV.length - 1; if (was) { buildWalls(); ui(); } else view('over'); } } roofUI(); apply();
+    });
+    rp.addEventListener('input', e => { const s = e.target.parentNode.querySelector('output'); if (s) s.textContent = e.target.value + s.dataset.u; });
     cv.addEventListener('pointerdown', e => { if (document.activeElement) document.activeElement.blur(); if (mode === 'walk') { look = [e.clientX, e.clientY]; cv.setPointerCapture(e.pointerId); } });
     cv.addEventListener('pointermove', e => { if (!look || mode !== 'walk') return; yaw += (e.clientX - look[0]) * .0042; pitch = Math.max(-1.3, Math.min(1.3, pitch + (e.clientY - look[1]) * .0042)); look = [e.clientX, e.clientY]; dirty = true; });
     for (const n of ['pointerup', 'pointercancel']) cv.addEventListener(n, () => { look = null; });
-    window.addEventListener('keydown', e => { if (!opened || e.target.tagName === 'INPUT') return; if (e.key === 'Escape' && !q('#v3f').hidden) { q('#v3f').hidden = true; q('#v3-f').setAttribute('aria-expanded', false); return; } if (e.key === 'Escape') { mode === 'walk' ? view('over') : close(); return; } if (mode === 'walk' && K[e.code] && !e.ctrlKey) { e.preventDefault(); keys.add(K[e.code]); } });
+    window.addEventListener('keydown', e => { if (!opened || /INPUT|SELECT/.test(e.target.tagName)) return; if (e.key === 'Escape' && !q('#v3g').hidden) { q('#v3g').hidden = true; q('#v3-g').setAttribute('aria-expanded', false); return; } if (e.key === 'Escape' && !q('#v3f').hidden) { q('#v3f').hidden = true; q('#v3-f').setAttribute('aria-expanded', false); return; } if (e.key === 'Escape') { mode === 'walk' ? view('over') : close(); return; } if (mode === 'walk' && K[e.code] && !e.ctrlKey) { e.preventDefault(); keys.add(K[e.code]); } });
     window.addEventListener('keyup', e => keys.delete(K[e.code])); window.addEventListener('blur', () => keys.clear());
     for (const b of document.querySelectorAll('#v3p button')) { b.addEventListener('pointerdown', e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (_) { /* déjà relâché */ } keys.add(b.dataset.m); }); for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(n, () => keys.delete(b.dataset.m)); b.addEventListener('contextmenu', e => e.preventDefault()); }
     const on3 = (id, f) => { q(id).onclick = e => { e.currentTarget.blur(); f(); }; };
-    on3('#v3-over', () => view('over')); on3('#v3-top', () => view('top')); on3('#v3-walk', () => walk(defaultSpot(upto), upto));
-    q('#v3n').onclick = e => { const b = e.target.closest('[data-n]'); if (!b) return; b.blur(); const i = +b.dataset.n; if (mode === 'walk') walk(defaultSpot(i), i); else { upto = wl = i; view(mode); } }; on3('#v3-cut', () => { full = false; view(mode); }); on3('#v3-full', () => { full = true; view(mode); }); on3('#v3-img', shot);
+    on3('#v3-over', () => view('over')); on3('#v3-top', () => view('top')); on3('#v3-walk', () => { const li = roofOn ? 0 : upto; walk(defaultSpot(li), li); });
+    q('#v3n').onclick = e => { const b = e.target.closest('[data-n]'); if (!b) return; b.blur(); const i = +b.dataset.n; if (mode === 'walk') walk(defaultSpot(i), i); else { roofOn = false; upto = wl = i; view(mode); } }; on3('#v3-cut', () => { full = roofOn = false; view(mode); }); on3('#v3-full', () => { full = true; roofOn = false; view(mode); });
+    on3('#v3-roof', () => { if (Roof.clean(doc.roof).type === 'aucun') { doc.roof = { ...doc.roof, type: 'p2' }; commit(); buildRoof(); } full = roofOn = true; upto = wl = LV.length - 1; view(mode); }); on3('#v3-img', shot);
     q('#v3h').onchange = e => { const v = parseFloat(e.target.value.replace(',', '.')), h = v > 0 && v < 10 ? v * 100 : v; if (!(h >= 180 && h <= 1000)) { toast('Hauteur entre 180 et 1000 cm'); ui(); return; } const li = top3(); if (li === (doc.lv ? doc.cur : 0)) doc.H = Math.round(h); else doc.lv[li].H = Math.round(h); commit(); const m = mode; build(); upto = wl = li; if (m === 'walk') { mode = 'over'; walk(defaultSpot(li), li); } else view(m); };
     q('#v3h').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); }; new ResizeObserver(() => { if (opened) size(); }).observe(q('#v3s'));
   }
   async function open() {
     if (opened) return; if (!bounds(false)) { toast('Le plan est vide'); return; } cancelDraw(); setTool('select'); sel = null; render(); panel(); closeMenu(); q('#v3').hidden = false; q('#v3x').hidden = false; opened = true; q('#v3d').setAttribute('aria-pressed', true); q('#v3d').textContent = 'Retour au plan';
-    try { await init(); if (!opened) return; size(); build(); full = false; view('over'); q('#v3x').hidden = true; last = performance.now(); cancelAnimationFrame(raf); raf = requestAnimationFrame(tick); } catch (e) { console.warn(e); close(); toast('Vue 3D impossible sur cet ordinateur (accélération graphique indisponible)'); }
+    try { await init(); if (!opened) return; size(); build(); full = roofOn = false; view('over'); q('#v3x').hidden = true; last = performance.now(); cancelAnimationFrame(raf); raf = requestAnimationFrame(tick); } catch (e) { console.warn(e); close(); toast('Vue 3D impossible sur cet ordinateur (accélération graphique indisponible)'); }
   }
-  function close() { if (!opened) return; opened = false; q('#v3f').hidden = true; keys.clear(); cancelAnimationFrame(raf); q('#v3').hidden = true; q('#v3d').setAttribute('aria-pressed', false); q('#v3d').textContent = 'Vue 3D'; render(); }
-  return { open, close, back: () => (mode === 'walk' ? view('over') : close()), orb: () => orb, pt: (...a) => pt(...a), get opened() { return opened; }, get debug() { return { LV, upto, wl, furn, doors, show, sun, cam, mode, spots, free, solids: (LV[wl] || {}).solids, C, world, ren, pos: cam && C ? [cam.position.x * 100 + C.x, cam.position.z * 100 + C.y].map(Math.round) : null, y: cam && Math.round(cam.position.y * 100) }; } };
+  function close() { if (!opened) return; opened = false; q('#v3f').hidden = q('#v3g').hidden = true; keys.clear(); cancelAnimationFrame(raf); q('#v3').hidden = true; q('#v3d').setAttribute('aria-pressed', false); q('#v3d').textContent = 'Vue 3D'; render(); }
+  return { open, close, back: () => (mode === 'walk' ? view('over') : close()), orb: () => orb, pt: (...a) => pt(...a), get opened() { return opened; }, get debug() { return { roofG, roofOn, roofTop, LV, upto, wl, furn, doors, show, sun, cam, mode, spots, free, solids: (LV[wl] || {}).solids, C, world, ren, pos: cam && C ? [cam.position.x * 100 + C.x, cam.position.z * 100 + C.y].map(Math.round) : null, y: cam && Math.round(cam.position.y * 100) }; } };
 })();
 document.querySelector('#v3d').addEventListener('click', e => { e.currentTarget.blur(); View3D.opened ? View3D.close() : View3D.open(); });

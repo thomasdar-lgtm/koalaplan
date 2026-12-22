@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = '1.8.0';
+const APP_VERSION = '1.9.0';
 const G = window.Geo, FU = window.Furniture;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -32,6 +32,7 @@ function sanitize(o) {
   const d = blank();
   d.id = /^[\w-]{8,64}$/.test(o.id) ? o.id : newId(); if (o.cloud) d.cloud = true;
   d.name = String(o.name || 'Plan').slice(0, 120);
+  if (o.roof) d.roof = Roof.clean(o.roof); if (Roof.GROUNDS[o.site] && o.site !== 'neutre') d.site = o.site;
   Object.assign(d, sanLevel(o, num, pt, arr, tint));
   if (Array.isArray(o.lv) && o.lv.length > 1) {
     const cur = Math.max(0, Math.min(o.lv.length - 1, Math.round(num(o.cur)))), nm = (r, i) => String((r && r.name) || LVN(i)).slice(0, 40);
