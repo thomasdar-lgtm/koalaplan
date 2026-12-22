@@ -99,6 +99,7 @@ body:not(.sheet) #sheetb:not([hidden]){display:block}.lib{grid-template-columns:
   <button data-tool="decoupe" title="Découpe : retirer un angle (D)"><svg viewBox="0 0 24 24"><path d="M4 5h8v7h8v7H4z" stroke-width="2.6"/><path d="M15 5h5v4" stroke-dasharray="2 3"/></svg>Découpe</button>
   <button data-tool="mur" title="Mur (M)"><svg viewBox="0 0 24 24"><path d="M4 20V6h15" stroke-width="3.4" stroke-linecap="butt"/></svg>Mur</button>
   <button data-tool="gomme" title="Gomme : retirer un pan de mur (G)"><svg viewBox="0 0 24 24"><path d="M9 19l-5-5a1.500 1.500 0 010-2l8-8a1.500 1.500 0 012 0l5 5a1.500 1.500 0 010 2l-8 8zM8 8l7 7M9 19h11"/></svg>Gomme</button>
+  <button data-tool="toit" title="Toit (H)"><svg viewBox="0 0 24 24"><path d="M2 13L12 5l10 8M6 13v6h12v-6"/></svg>Toit</button>
   <button data-tool="porte" title="Porte (O)"><svg viewBox="0 0 24 24"><path d="M3 19h3M18 19h3M6 19V6M6 6a13 13 0 0112 13"/></svg>Porte</button>
   <button data-tool="fenetre" title="Fenêtre (F)"><svg viewBox="0 0 24 24"><path d="M2 12h3M19 12h3M5 8h14v8H5zM5 12h14"/></svg>Fenêtre</button>
   <button data-tool="cote" title="Cote (C)"><svg viewBox="0 0 24 24"><path d="M3 12h18M6 8l-3 4 3 4M18 8l3 4-3 4"/></svg>Cote</button>
@@ -119,6 +120,6 @@ body:not(.sheet) #sheetb:not([hidden]){display:block}.lib{grid-template-columns:
   <div id="v3s"><div id="v3l"></div><button id="v3c" title="Nord et soleil" aria-label="Boussole : régler le nord et le soleil"><svg viewBox="-24 -24 48 48"><g><path d="M0 -15L5 1H-5Z" fill="#e5383b"/><path d="M0 15L5 -1H-5Z" fill="#eef2fb"/><text y="-15.500" text-anchor="middle">N</text></g></svg></button><div id="v3p" hidden><button data-m="f" aria-label="Avancer">↑</button><button data-m="l" aria-label="Aller à gauche">←</button><button data-m="b" aria-label="Reculer">↓</button><button data-m="r" aria-label="Aller à droite">→</button></div><div id="v3r" hidden></div><p id="v3t"></p><div id="v3x">Construction de la vue 3D…</div></div>
 </section>
 <footer><span id="hint"></span><span id="coord"></span><button id="ver" title="Rechercher une mise à jour"></button></footer>
-<script src="geometry.js"></script><script src="roof.js"></script><script src="styles.js"></script><script src="murs.js"></script><script src="couleurs.js"></script><script src="furniture.js"></script><script src="native-android.js"></script><script src="firebase.js"></script><script src="sync.js"></script><script src="view3d.js"></script><script src="multi.js"></script><script src="metres.js"></script><script src="accueil.js"></script><script src="app.js"></script>
+<script src="geometry.js"></script><script src="roof.js"></script><script src="pans.js"></script><script src="styles.js"></script><script src="murs.js"></script><script src="couleurs.js"></script><script src="furniture.js"></script><script src="native-android.js"></script><script src="firebase.js"></script><script src="sync.js"></script><script src="toits.js"></script><script src="view3d.js"></script><script src="multi.js"></script><script src="metres.js"></script><script src="accueil.js"></script><script src="app.js"></script>
 </body>
 </html>

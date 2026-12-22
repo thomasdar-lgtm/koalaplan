@@ -75,5 +75,10 @@ with S() as p:
         g.tap(bt);g.wait_for_timeout(500);bx=g.eval_on_selector(mn,'e=>{const r=e.getBoundingClientRect();return [r.left,r.right,r.bottom,innerWidth,innerHeight]}');ok('menu '+mn+' dans l’écran',bx[0]>=0 and bx[1]<=bx[3] and bx[2]<=bx[4],bx);g.screenshot(path=os.environ.get('SHOTS','/tmp')+'/'+mn[1:]+'.png');g.tap(bt)
     g.tap('#v3-g');g.wait_for_timeout(200);bx=g.eval_on_selector('#v3g','e=>{const r=e.getBoundingClientRect();return [r.left,r.right,innerWidth]}');ok('menu Toit dans l’écran',bx[0]>=0 and bx[1]<=bx[2],bx);g.tap('#v3-g');g.tap('#v3-walk');g.wait_for_timeout(200)
     ok('retour : quitte la visite',ev('back()') and ev('View3D.debug.mode')=='over');ok('retour : ferme la 3D',ev('back()') and not ev('View3D.opened'))
+    # outil Toit au doigt
+    ev("loadDoc(blank());wallT=20;addRoom({x:0,y:0},{x:600,y:500});addRoom({x:600,y:0},{x:900,y:500});commit();fit()");g.wait_for_timeout(150);g.tap('[data-tool=toit]');g.wait_for_timeout(150)
+    ev("doc.toits=[PansGeo.clean({x:300,y:250,w:520,h:620,rot:90,type:'p2',z:400})];commit()");T(200,100);ok('toit choisi au doigt',ev('Toits.sel')==0);q=ev("(()=>{const A=PansGeo.axes(doc.toits[0]),e=[[0,310],[0,-310]].map(v=>A.at(...v)).sort((a,b)=>b.x-a.x)[0];return [e.x,e.y]})()");swipe(q,(905,q[1]));ok('pan prolongé au doigt',abs(ev('doc.toits[0].h')-920)<1 and ev('doc.toits[0].z')==400,ev('JSON.stringify(doc.toits[0])'))
+    g.wait_for_timeout(500);g.tap('#sheetb');g.wait_for_timeout(300)
+    ok('réglages du toit affichés',g.is_visible('[data-f=tpitch]'));g.screenshot(path=os.environ.get('SHOTS','/tmp')+'/m8.png');g.tap('#panel [data-v=p4]');ok('forme changée au doigt',ev('doc.toits[0].type')=='p4');ev("setTool('select');sheetOpen=false;sel=null;panel()")
     ok('retour à vide : quitter',ev('back()')==False)
     print('erreurs',err);sys.exit(1 if bad or err else 0)

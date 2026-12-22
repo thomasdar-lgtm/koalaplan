@@ -118,5 +118,5 @@
   }
   // hauteur du dessus de la charpente au point p (null hors du toit)
   function heightAt(R, p) { let m = null; for (const s of R.slopes) if (G.inside(p, s.poly)) { const h = s.h(p); if (m == null || h > m) m = h; } return m; }
-  root.Roof = { SIDES, TYPES, COVERS, GROUNDS, DEF, clean, roofFor, heightAt, maxRects };
+  root.Roof = { SIDES, TYPES, COVERS, GROUNDS, DEF, clean, roofFor, heightAt, maxRects, hip, frameOf, attach };
 })(typeof window !== 'undefined' ? window : globalThis);
