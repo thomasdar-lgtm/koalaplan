@@ -33,6 +33,8 @@ with S() as p:
     ev("$('#docname').value='Maison de Thomas avec agrandissement côté jardin'");fz=ev("(()=>{const b=$('#more').getBoundingClientRect(),z=$('#zoom').getBoundingClientRect();return [b.right,z.right,innerWidth]})()");ok('rien ne déborde avec un nom long',fz[0]<=fz[2] and fz[1]<=fz[2],fz)
     g.add_style_tag(content='#docname{field-sizing:fixed!important}');fz=ev("$('#more').getBoundingClientRect().right<=innerWidth");ok('rien ne déborde sur un Android plus ancien',fz)
     ev("$('#docname').value=doc.name")
+    ev("example()");g.wait_for_timeout(300);g.tap('#more');g.tap('#moreMenu [data-p="#style"]');g.wait_for_timeout(300);g.screenshot(path=os.environ.get('SHOTS','/tmp')+'/style-choix.png')
+    ok('choix du style dans l’écran',ev("(()=>{const r=$('.sdlg>div').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight})()"));g.tap('.styles [data-a=couleur]');g.wait_for_timeout(300);ok('style changé au doigt',ev("doc.style")=='couleur');g.screenshot(path=os.environ.get('SHOTS','/tmp')+'/style-couleur.png');ev("loadDoc(blank())");g.wait_for_timeout(200)
     g.tap('#start');ev('view.k=.5;view.x=-100;view.y=-100;render()');g.wait_for_timeout(50)
     swipe((0,0),(420,340));ok('pièce tracée au doigt',ev('geo().rooms.length')==1,ev('JSON.stringify(geo().rooms.map(r=>Math.round(r.area)))'))
     k0=ev('view.k');pinch(W/2,H/2,100,260);ok('zoom à deux doigts',ev('view.k')>k0*2,f"{k0} -> {ev('view.k')}");ok('pincement sans effet sur le plan',ev('doc.walls.length')==4)

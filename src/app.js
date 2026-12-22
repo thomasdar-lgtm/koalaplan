@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = '1.9.1';
+const APP_VERSION = '1.10.0';
 const G = window.Geo, FU = window.Furniture;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -32,7 +32,7 @@ function sanitize(o) {
   const d = blank();
   d.id = /^[\w-]{8,64}$/.test(o.id) ? o.id : newId(); if (o.cloud) d.cloud = true;
   d.name = String(o.name || 'Plan').slice(0, 120);
-  if (o.roof) d.roof = Roof.clean(o.roof); if (Roof.GROUNDS[o.site] && o.site !== 'neutre') d.site = o.site;
+  if (o.roof) d.roof = Roof.clean(o.roof); if (Roof.GROUNDS[o.site] && o.site !== 'neutre') d.site = o.site; if (Object.hasOwn(Styles.all, o.style) && o.style !== 'simple') d.style = o.style;
   Object.assign(d, sanLevel(o, num, pt, arr, tint));
   if (Array.isArray(o.lv) && o.lv.length > 1) {
     const cur = Math.max(0, Math.min(o.lv.length - 1, Math.round(num(o.cur)))), nm = (r, i) => String((r && r.name) || LVN(i)).slice(0, 40);
@@ -50,7 +50,7 @@ function sanLevel(o, num, pt, arr, tint) {
   d.items = arr(o.items).filter(x => FU.all[x.type]).map(x => ({ id: nid(), type: x.type, x: num(x.x), y: num(x.y), w: Math.max(5, num(x.w, 50)), h: Math.max(5, num(x.h, 50)), rot: num(x.rot), flip: !!x.flip, label: String(x.label || '').slice(0, 60) }));
   d.dims = arr(o.dims).map(x => ({ id: nid(), a: pt(x.a), b: pt(x.b) }));
   d.texts = arr(o.texts).map(x => ({ id: nid(), x: num(x.x), y: num(x.y), s: Math.max(5, num(x.s, 25)), text: String(x.text || '').slice(0, 300) }));
-  d.names = arr(o.names).map(x => ({ x: num(x.x), y: num(x.y), name: String(x.name || '').slice(0, 60), tint: tint(x.tint), ...(['parquet', 'carrelage', 'beton'].includes(x.sol) ? { sol: x.sol } : {}) }));
+  d.names = arr(o.names).map(x => ({ x: num(x.x), y: num(x.y), name: String(x.name || '').slice(0, 60), tint: tint(x.tint), ...(Styles.FLOORS.includes(x.sol) ? { sol: x.sol } : {}) }));
   return d;
 }
 /* ---------- Niveaux ----------
@@ -93,8 +93,8 @@ async function newLevelDialog() {
 const ghosts = new WeakMap();
 function ghostSVG(r) {
   if (ghosts.has(r)) return ghosts.get(r); const { polys } = G.wallPolys(r.walls || []); let s = '<g pointer-events="none" opacity=".18">';
-  for (const q of polys.values()) s += `<path fill="#1b2636" d="${path(q)}"/>`;
-  for (const i of r.items || []) if (FU.all[i.type] && FU.all[i.type].cat === 'Escaliers') s += `<g class="it" transform="translate(${n1(i.x)} ${n1(i.y)}) rotate(${n1(i.rot)})">${FU.all[i.type].draw(i.w, i.h)}</g>`;
+  for (const q of polys.values()) s += `<path class="gw" d="${path(q)}"/>`;
+  for (const i of r.items || []) if (FU.all[i.type] && FU.all[i.type].cat === 'Escaliers') s += `<g class="it" transform="translate(${n1(i.x)} ${n1(i.y)}) rotate(${n1(i.rot)})"><g>${FU.all[i.type].draw(i.w, i.h)}</g></g>`;
   s += '</g>'; ghosts.set(r, s); return s;
 }
 function levelBar() {
@@ -135,7 +135,8 @@ ${FU.CSS}
 .hit,.it .hit{fill:transparent;stroke:none}.dm{stroke:#68758b;stroke-width:1.1;fill:none}
 text{font-family:'Segoe UI',Arial,sans-serif;text-anchor:middle;dominant-baseline:central;font-variant-numeric:tabular-nums}
 .tn{font-size:25px;font-weight:600;fill:#1b2636}.ta{font-size:20px;fill:#55627a}.td{font-size:16px;fill:#4a566b}.tl{font-size:14px;fill:#55627a}
-.halo{paint-order:stroke;stroke:#fff;stroke-width:5px;stroke-linejoin:round;stroke-opacity:.85}`;
+.halo{paint-order:stroke;stroke:#fff;stroke-width:5px;stroke-linejoin:round;stroke-opacity:.85}
+.gw{fill:#1b2636}.ob{fill:#fff}`;
 const P = L => L.map(p => n1(p.x) + ' ' + n1(p.y)).join('L');
 const path = (L, holes = []) => 'M' + P(L) + 'Z' + holes.map(h => 'M' + P(h) + 'Z').join('');
 function tAng(a, b) { let d = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI; if (d > 90.01) d -= 180; if (d <= -89.99) d += 180; return d; }
@@ -159,7 +160,7 @@ function openingXf(o) {
   return { w, t: w.t, x: B.a.x + d.x * o.pos, y: B.a.y + d.y * o.pos, d, xf: `translate(${n1(B.a.x + d.x * o.pos)} ${n1(B.a.y + d.y * o.pos)}) rotate(${n1(a)})` };
 }
 function openingSVG(o, ghost) {
-  const { t, xf } = openingXf(o), w = o.w, x = -w / 2, y = -t / 2; let s = `<rect x="${x}" y="${y - .3}" width="${w}" height="${t + .6}" fill="#fff"/>`;
+  const { t, xf } = openingXf(o), w = o.w, x = -w / 2, y = -t / 2, m = style().edge ? 2.3 : .3; let s = `<rect x="${x}" y="${y - m}" width="${w}" height="${t + 2 * m}" class="ob"/>`;
   const jambs = `<path class="th" d="M${x} ${y}V${-y}M${-x} ${y}V${-y}"/>`;
   if (o.kind === 'porte') s += `<path class="dm" stroke-dasharray="5 4" d="M${x} ${-y + w}A${w} ${w} 0 0 0 ${-x} ${-y}"/><rect class="op" x="${x}" y="${-y}" width="4" height="${w}"/>`;
   if (o.kind === 'double') { const h = w / 2; s += `<path class="dm" stroke-dasharray="5 4" d="M${x} ${-y + h}A${h} ${h} 0 0 0 0 ${-y}A${h} ${h} 0 0 0 ${-x} ${-y + h}"/><rect class="op" x="${x}" y="${-y}" width="4" height="${h}"/><rect class="op" x="${-x - 4}" y="${-y}" width="4" height="${h}"/>`; }
@@ -175,23 +176,65 @@ function itemSVG(i, ghost) {
   return `<g class="it" ${ghost ? 'opacity=".7"' : `data-k="items" data-id="${i.id}"`} transform="translate(${n1(i.x)} ${n1(i.y)}) rotate(${n1(i.rot)})"><rect class="hit" x="${-i.w / 2}" y="${-i.h / 2}" width="${i.w}" height="${i.h}"/><g${i.flip ? ' transform="scale(-1 1)"' : ''}>${f.draw(i.w, i.h)}</g></g>` +
     (i.label ? label(i.x, i.y, 0, esc(i.label), 'tl') : '');
 }
+// style du plan (voir styles.js) et sol de chaque pièce : choisi à la main, sinon d'après le nom
+const styleKey = () => (Object.hasOwn(Styles.all, doc.style || '') ? doc.style : 'simple'), style = () => Styles.all[styleKey()];
+const WET = ['wc', 'wcsuspendu', 'douche', 'douche2', 'baignoire', 'baignoireangle', 'baignoireilot', 'lavelinge'];
+function floorOf(r) {
+  const n = nameOf(r); if (n && n.sol) return n.sol; const t = plain(n ? n.name : '').trim();
+  if (/garage|cave|terrasse|atelier|balcon/.test(t)) return 'beton'; if (/bain|wc|toilet|douche|buander|cuisine$/.test(t)) return 'carrelage'; if (/couloir|entree|hall|degagement/.test(t)) return 'pierre';
+  return doc.items.some(i => WET.includes(i.type) && G.inside(i, r.poly)) ? 'carrelage' : 'parquet';
+}
+/* Place des noms et des cotes intérieures : on évite les meubles, les portes et les autres textes. Calculé une fois par modification. */
+let tctx = null; const textW = (t, f) => { tctx = tctx || document.createElement('canvas').getContext('2d'); tctx.font = f + " 'Segoe UI',Arial,sans-serif"; return tctx.measureText(t).width; };
+function layout() {
+  const g = geo(), up = !!style().caps; if (g.lay && g.lay.up === up) return g.lay;
+  const lay = { up, names: [], dims: [] }, box = L => ({ x0: Math.min(...L.map(p => p.x)), x1: Math.max(...L.map(p => p.x)), y0: Math.min(...L.map(p => p.y)), y1: Math.max(...L.map(p => p.y)) });
+  const at = (x, y, w, h) => ({ x0: x - w / 2, x1: x + w / 2, y0: y - h / 2, y1: y + h / 2 }), hit = (a, b) => Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
+  const obs = []; const cost = b => obs.reduce((s, o) => s + hit(b, o), 0);
+  for (const i of doc.items) if (!FU.all[i.type].low) { const a = i.rot * Math.PI / 180, c = Math.abs(Math.cos(a)), n = Math.abs(Math.sin(a)); obs.push(at(i.x, i.y, i.w * c + i.h * n, i.w * n + i.h * c)); if (i.label) obs.push(at(i.x, i.y, i.label.length * 8, 16)); }
+  for (const o of doc.openings) if (wallOf(o) && (o.kind === 'porte' || o.kind === 'double')) {
+    const q = openingXf(o), n = { x: -q.d.y, y: q.d.x }, s = o.fs ? -1 : 1, h = o.kind === 'porte' ? o.w : o.w / 2;
+    obs.push(box([[-o.w / 2, q.t / 2], [o.w / 2, q.t / 2], [-o.w / 2, q.t / 2 + h], [o.w / 2, q.t / 2 + h]].map(([u, v]) => ({ x: q.x + q.d.x * u + n.x * v * s, y: q.y + q.d.y * u + n.y * v * s }))));
+  }
+  for (const t of doc.texts) obs.push(at(t.x, t.y, t.text.length * t.s * .6, t.s * 1.3));
+  for (const d of doc.dims) obs.push(at((d.a.x + d.b.x) / 2, (d.a.y + d.b.y) / 2, 40, 40));
+  const inside = (b, r) => [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]].every(([x, y]) => G.inside({ x, y }, r.poly) && !r.holes.some(h => G.inside({ x, y }, h)));
+  g.rooms.forEach(r => {
+    const n = nameOf(r), nm = n && n.name, w = Math.max(textW(m2(r.area), '20px'), nm ? (up ? textW(n.name.toUpperCase(), '600 21px') + n.name.length * 1.5 : textW(n.name, '600 25px')) : 0) + 6, h = nm ? 54 : 24, p = r.label; let best = null;
+    const c0 = cost(at(p.x, p.y, w, h));
+    if (c0) for (let i = -16; i <= 16; i++) for (let j = -16; j <= 16; j++) { // on s'écarte le moins possible du centre
+      const x = p.x + i * 10, y = p.y + j * 10, b = at(x, y, w, h); if ((i || j) && !inside(b, r)) continue; const s = cost(b) + Math.hypot(i, j) * 20; if (!best || s < best.s - 1e-6) best = { x, y, s };
+    }
+    const q = best || p; lay.names.push({ x: q.x, y: q.y }); obs.push(at(q.x, q.y, w, h));
+  });
+  g.rooms.forEach(r => {
+    const R = roomIsRect(r) && rectSides(r);
+    for (const L of [r.poly, ...r.holes]) L.forEach((a, i) => {
+      if (R && a !== R.W.p && a !== R.H.p) return; // pièce rectangulaire : deux cotes suffisent
+      const b = L[(i + 1) % L.length], l = G.dist(a, b); if (l < 55) return; const E = [[a, b, 0]]; if (R) E.push([L[(i + 2) % 4], L[(i + 3) % 4], 60]);
+      let best = null; const ang = tAng(a, b), c = Math.abs(Math.cos(ang * Math.PI / 180)), n = Math.abs(Math.sin(ang * Math.PI / 180));
+      for (const [u, v, pen] of E) { const d = G.dirOf(u, v); for (const t of [0, .1, -.1, .2, -.2, .3, -.3, .4, -.4]) {
+        const m = l * (.5 + t); if (m < 24 || m > l - 24) continue; const x = u.x + d.x * m - d.y * 13, y = u.y + d.y * m + d.x * 13, bx = at(x, y, 40 * c + 18 * n, 40 * n + 18 * c), s = cost(bx) + pen + Math.abs(t) * 100; if (!best || s < best.s - 1e-6) best = { x, y, s, bx };
+      } }
+      if (!best) return; obs.push(best.bx); lay.dims.push(label(best.x, best.y, ang, met(l), 'td'));
+    });
+  });
+  return (g.lay = lay);
+}
 function planSVG(o) {
-  const g = geo(); let s = '';
-  g.rooms.forEach((r, i) => { const n = nameOf(r); s += `<path class="rm" data-k="room" data-id="${i}" fill-rule="evenodd" fill="${n ? n.tint : '#fff'}" d="${path(r.poly, r.holes)}"/>`; });
+  const g = geo(), S = style(), lay = layout(); let s = '';
+  g.rooms.forEach((r, i) => { const n = nameOf(r); s += `<path class="rm" data-k="room" data-id="${i}" fill-rule="evenodd" fill="${S.floor(floorOf(r), n ? n.tint : '#fff')}" d="${path(r.poly, r.holes)}"/>`; if (S.tint && n && n.tint !== '#ffffff') s += `<path class="rm tint" pointer-events="none" fill-rule="evenodd" fill="${n.tint}" d="${path(r.poly, r.holes)}"/>`; });
   if (doc.lv && doc.cur > 0 && doc.lv[doc.cur - 1]) s += ghostSVG(doc.lv[doc.cur - 1]); // niveau du dessous, en transparence
   for (const i of doc.items) if (FU.all[i.type].low) s += itemSVG(i); // tapis et sols sous les meubles
+  if (S.shadow) s += `<g class="shd" pointer-events="none" opacity=".2" transform="translate(3 4)">${doc.items.filter(i => !FU.all[i.type].low).map(i => `<g transform="translate(${n1(i.x)} ${n1(i.y)}) rotate(${n1(i.rot)})${i.flip ? ' scale(-1 1)' : ''}">${FU.all[i.type].draw(i.w, i.h)}</g>`).join('')}</g>`;
   for (const i of doc.items) if (!FU.all[i.type].low) s += itemSVG(i);
+  if (S.edge) { const e = [...doc.walls.filter(w => g.polys.has(w.id)).map(w => g.polys.get(w.id)), ...g.fills]; s += `<path pointer-events="none" fill="${S.edge}" stroke="${S.edge}" stroke-width="4" stroke-miterlimit="1.5" d="${e.map(q => path(q)).join('')}"/>`; }
   for (const w of doc.walls) if (g.polys.has(w.id)) s += `<path class="w" data-k="walls" data-id="${w.id}" d="${path(g.polys.get(w.id))}"/>`;
   for (const f of g.fills) s += `<path class="w" pointer-events="none" d="${path(f)}"/>`;
   for (const x of doc.openings) if (wallOf(x)) s += openingSVG(x);
   if (o.dims) {
     s += '<g pointer-events="none">';
-    const each = (L, fn) => L.forEach((a, i) => fn(a, L[(i + 1) % L.length]));
-    for (const r of g.rooms) { const R = roomIsRect(r) && rectSides(r); for (const L of [r.poly, ...r.holes]) each(L, (a, b) => {
-      if (R && a !== R.W.p && a !== R.H.p) return; // pièce rectangulaire : deux cotes suffisent
-      const l = G.dist(a, b); if (l < 55) return; const d = G.dirOf(a, b);
-      s += label((a.x + b.x) / 2 - d.y * 13, (a.y + b.y) / 2 + d.x * 13, tAng(a, b), met(l), 'td');
-    }); }
+    s += lay.dims.join('');
     for (const L of g.outlines) L.forEach((a, i) => {
       const n = L.length, b = L[(i + 1) % n], d = G.dirOf(a, b), rentrant = G.cross(G.dirOf(L[(i + n - 1) % n], a), d) > .03 || G.cross(d, G.dirOf(b, L[(i + 2) % n])) > .03;
       if (G.dist(a, b) >= 30) s += dimLine(a, b, rentrant ? 20 : 55); // cote rapprochée dans un angle rentrant
@@ -199,12 +242,12 @@ function planSVG(o) {
     s += '</g>';
   }
   for (const d of doc.dims) s += `<g data-k="dims" data-id="${d.id}"><line x1="${d.a.x}" y1="${d.a.y}" x2="${d.b.x}" y2="${d.b.y}" stroke="transparent" stroke-width="16"/>${dimLine(d.a, d.b, 0)}</g>`;
-  g.rooms.forEach(r => {
-    const n = nameOf(r), p = r.label; s += '<g pointer-events="none">';
+  g.rooms.forEach((r, i) => {
+    const n = nameOf(r), p = lay.names[i]; s += '<g pointer-events="none">';
     if (n && n.name) s += label(p.x, p.y - 13, 0, esc(n.name), 'tn');
     s += label(p.x, p.y + (n && n.name ? 14 : 0), 0, m2(r.area), 'ta') + '</g>';
   });
-  for (const t of doc.texts) s += `<g data-k="texts" data-id="${t.id}"><text x="${t.x}" y="${t.y}" class="tn halo" style="font-size:${t.s}px">${esc(t.text) || '…'}</text></g>`;
+  for (const t of doc.texts) s += `<g data-k="texts" data-id="${t.id}"><text x="${t.x}" y="${t.y}" class="tn fr halo" style="font-size:${t.s}px">${esc(t.text) || '…'}</text></g>`;
   return s;
 }
 function bounds(withDims) {
@@ -245,10 +288,11 @@ function draw() {
   const step = k > 1.6 ? 10 : k > .35 ? 50 : 100, big = step === 10 ? 100 : step === 50 ? 100 : 500;
   svg.setAttribute('viewBox', `${view.x} ${view.y} ${W} ${H}`);
   const full = `x="${view.x}" y="${view.y}" width="${W}" height="${H}"`;
-  svg.innerHTML = `<style>${CSS}</style><defs>
-    <pattern id="g1" width="${step}" height="${step}" patternUnits="userSpaceOnUse"><path d="M${step} 0H0V${step}" fill="none" stroke="#d3dae5" stroke-width="${.7 / k}"/></pattern>
-    <pattern id="g2" width="${big}" height="${big}" patternUnits="userSpaceOnUse"><path d="M${big} 0H0V${big}" fill="none" stroke="#b9c3d3" stroke-width="${1 / k}"/></pattern></defs>
-    <rect ${full} fill="#eef1f6"/><rect ${full} fill="url(#g1)"/><rect ${full} fill="url(#g2)"/>${planSVG({ dims: showDims })}${overlay()}`;
+  const S = style(); SEL = S.sel; RED = S.red; svg.parentNode.style.setProperty('--ink', S.ink);
+  svg.innerHTML = `<style>${CSS}${S.css}</style><defs>${S.defs}
+    <pattern id="g1" width="${step}" height="${step}" patternUnits="userSpaceOnUse"><path d="M${step} 0H0V${step}" fill="none" stroke="${S.g1}" stroke-width="${.7 / k}"/></pattern>
+    <pattern id="g2" width="${big}" height="${big}" patternUnits="userSpaceOnUse"><path d="M${big} 0H0V${big}" fill="none" stroke="${S.g2}" stroke-width="${1 / k}"/></pattern></defs>
+    <rect ${full} fill="${S.bg}"/><rect ${full} fill="url(#g1)"/><rect ${full} fill="url(#g2)"/><g class="ps-${styleKey()}">${planSVG({ dims: showDims })}${overlay()}</g>`;
   const bar = [50, 100, 200, 500, 1000, 2000].find(v => v * k >= 70) || 2000;
   $('#scale i').style.width = bar * k + 'px'; $('#scale b').textContent = bar / 100 + ' m';
   $('#zoomv').textContent = Math.round(k * 100) + ' %';
@@ -256,7 +300,7 @@ function draw() {
   $('#empty').hidden = !!(doc.lv || doc.walls.length || doc.items.length || doc.texts.length || doc.dims.length || draft || tool !== 'select');
   hud();
 }
-const SEL = '#2563eb';
+let SEL = '#2563eb', RED = '#e5383b'; // selon le style du plan
 function handle(p, id, cls = '') { const r = (touchUI ? 13 : 6) / view.k; return `<circle data-k="handle" data-id="${id}" class="${cls}" cx="${p.x}" cy="${p.y}" r="${r}" fill="#fff" stroke="${SEL}" stroke-width="${2 / view.k}" style="cursor:grab"/>`; }
 function selObj() { return sel && sel.k !== 'room' ? doc[sel.k].find(o => o.id === sel.id) : null; }
 function selRoom() { return sel && sel.k === 'room' ? geo().rooms.find(r => G.inside(sel.p, r.poly)) : null; }
@@ -277,21 +321,21 @@ function overlay() {
   if (o && sel.k === 'texts') { const w = Math.max(30, o.text.length * o.s * .6); s += `<rect x="${o.x - w / 2}" y="${o.y - o.s * .8}" width="${w}" height="${o.s * 1.6}" fill="none" stroke="${SEL}" stroke-width="${lw}" pointer-events="none"/>`; }
   if (tool === 'gomme' && draft && draft.era) {
     const { w, m, n } = draft.era, B = body(w), d = G.dirOf(B.a, B.b), q = v => `${n1(B.a.x + d.x * v)},${n1(B.a.y + d.y * v)}`;
-    s += `<polyline points="${q(m)} ${q(n)}" stroke="#e5383b" stroke-opacity=".8" stroke-width="${w.t + 4 / k}" fill="none" pointer-events="none"/>`;
+    s += `<polyline points="${q(m)} ${q(n)}" stroke="${RED}" stroke-opacity=".8" stroke-width="${w.t + 4 / k}" fill="none" pointer-events="none"/>`;
   }
   if (place && cur) s += itemSVG(place, true);
   if ((tool === 'porte' || tool === 'fenetre') && draft && draft.ghost) s += openingSVG(draft.ghost, true) + openSel(draft.ghost);
   if (cur && ['mur', 'piece', 'decoupe', 'cote'].includes(tool)) {
-    if (cur.gx != null) s += `<line x1="${cur.gx}" y1="${view.y}" x2="${cur.gx}" y2="${view.y + 9999}" stroke="#e5383b" stroke-width="${1 / k}" stroke-dasharray="${5 / k}"/>`;
-    if (cur.gy != null) s += `<line x1="${view.x}" y1="${cur.gy}" x2="${view.x + 99999}" y2="${cur.gy}" stroke="#e5383b" stroke-width="${1 / k}" stroke-dasharray="${5 / k}"/>`;
+    if (cur.gx != null) s += `<line x1="${cur.gx}" y1="${view.y}" x2="${cur.gx}" y2="${view.y + 9999}" stroke="${RED}" stroke-width="${1 / k}" stroke-dasharray="${5 / k}"/>`;
+    if (cur.gy != null) s += `<line x1="${view.x}" y1="${cur.gy}" x2="${view.x + 99999}" y2="${cur.gy}" stroke="${RED}" stroke-width="${1 / k}" stroke-dasharray="${5 / k}"/>`;
     if (draft && draft.a) {
       const a = draft.a, b = cur;
       if (tool === 'mur') s += `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${SEL}" stroke-opacity=".6" stroke-width="${wallT}" stroke-linecap="square"/>`;
       if (tool === 'piece') s += `<rect x="${Math.min(a.x, b.x)}" y="${Math.min(a.y, b.y)}" width="${Math.abs(a.x - b.x)}" height="${Math.abs(a.y - b.y)}" fill="${SEL}" fill-opacity=".08" stroke="${SEL}" stroke-opacity=".6" stroke-width="${wallT}" stroke-linejoin="miter"/>`;
-      if (tool === 'decoupe') s += `<rect x="${Math.min(a.x, b.x)}" y="${Math.min(a.y, b.y)}" width="${Math.abs(a.x - b.x)}" height="${Math.abs(a.y - b.y)}" fill="#e5383b" fill-opacity=".25" stroke="#e5383b" stroke-width="${lw}" stroke-dasharray="${6 / k}"/>`;
+      if (tool === 'decoupe') s += `<rect x="${Math.min(a.x, b.x)}" y="${Math.min(a.y, b.y)}" width="${Math.abs(a.x - b.x)}" height="${Math.abs(a.y - b.y)}" fill="${RED}" fill-opacity=".25" stroke="${RED}" stroke-width="${lw}" stroke-dasharray="${6 / k}"/>`;
       if (tool === 'cote') s += dimLine(a, b, 0);
     }
-    s += `<circle cx="${cur.x}" cy="${cur.y}" r="${(cur.snap ? 7 : 3.5) / k}" fill="${cur.snap ? 'none' : SEL}" stroke="${cur.snap ? '#e5383b' : SEL}" stroke-width="${lw}" pointer-events="none"/>`;
+    s += `<circle cx="${cur.x}" cy="${cur.y}" r="${(cur.snap ? 7 : 3.5) / k}" fill="${cur.snap ? 'none' : SEL}" stroke="${cur.snap ? RED : SEL}" stroke-width="${lw}" pointer-events="none"/>`;
   }
   return `<g id="ov">${s}</g>`;
 }
@@ -787,7 +831,7 @@ function panel() {
     const n = nameOf(r) || { name: '', tint: TINTS[0] }, q = roomIsRect(r) && rectSides(r);
     h = `<h2>Pièce</h2><p class="big">${m2(r.area)}</p><label class="f"><span>Nom</span><span class="i"><input data-f="name" value="${esc(n.name)}" placeholder="Sans nom"></span></label><div class="chips">${ROOM_NAMES.map(x => `<button data-name="${x}">${x}</button>`).join('')}</div>` +
       (q ? fld('Largeur intérieure', 'rw', cmv(G.dist(q.W.p, q.W.q))) + fld('Profondeur intérieure', 'rh', cmv(G.dist(q.H.p, q.H.q))) : '') +
-      btn('cut', 'Retirer un angle') + `<p class="l">Couleur du sol</p><div class="tints">${TINTS.map((c, i) => `<button data-tint="${c}" style="background:${c}" aria-label="Couleur ${i + 1}" aria-pressed="${c === n.tint}"></button>`).join('')}</div><p class="l">Sol en 3D</p>` + seg('sol', [['', 'Auto'], ['parquet', 'Parquet'], ['carrelage', 'Carrelage'], ['beton', 'Béton']], n.sol || '');
+      btn('cut', 'Retirer un angle') + `<p class="l">Couleur du sol</p><div class="tints">${TINTS.map((c, i) => `<button data-tint="${c}" style="background:${c}" aria-label="Couleur ${i + 1}" aria-pressed="${c === n.tint}"></button>`).join('')}</div><p class="l">Matière du sol (3D et style coloré)</p>` + seg('sol', [['', 'Auto'], ['parquet', 'Parquet'], ['carrelage', 'Carrelage'], ['pierre', 'Pierre'], ['beton', 'Béton']], n.sol || '');
   } else if (o && sel.k === 'walls') h = `<h2>Mur</h2>${fld('Longueur (à l’axe)', 'len', cmv(G.len(o)))}${thick(o.t)}${fld('Autre épaisseur', 'wt', cmv(o.t))}${alignUI(o)}<div class="row">${btn('gomme', 'Retirer un pan')}</div>${btn('del', 'Supprimer tout le mur', 'red')}`;
   else if (o && sel.k === 'openings') {
     const e = wallEnds(wallOf(o)), D = !['fenetre', 'baie'].includes(o.kind);
@@ -864,11 +908,11 @@ async function openFile() {
   }
   const f = await native.open(); if (f && f.error) toast(f.error); else if (f) openData(f); }
 async function newDoc() { if (await okToLeave()) loadDoc(blank()); }
-function sheetSVG(b) { return `<style>${CSS}</style>${planSVG({ dims: showDims })}`; }
+function sheetSVG(dims = showDims) { const S = style(); return `<style>${CSS}${S.css}</style><defs>${S.defs}</defs><g class="ps-${styleKey()}">${planSVG({ dims })}</g>`; }
 async function exportPNG() {
   const b = bounds(showDims); if (!b) return toast('Le plan est vide');
   const m = 40, W = b.w + 2 * m, H = b.h + 2 * m, k = Math.min(3, 6000 / Math.max(W, H));
-  const s = `<svg xmlns="http://www.w3.org/2000/svg" width="${W * k}" height="${H * k}" viewBox="${b.x - m} ${b.y - m} ${W} ${H}"><rect x="${b.x - m}" y="${b.y - m}" width="${W}" height="${H}" fill="#fff"/>${sheetSVG()}</svg>`;
+  const s = `<svg xmlns="http://www.w3.org/2000/svg" width="${W * k}" height="${H * k}" viewBox="${b.x - m} ${b.y - m} ${W} ${H}">${Styles.sheet(styleKey(), b.x - m, b.y - m, W, H)}${sheetSVG()}</svg>`;
   const im = new Image(); im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(s); await im.decode();
   const c = document.createElement('canvas'); c.width = Math.round(W * k); c.height = Math.round(H * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
   const bl = await new Promise(r => c.toBlob(r, 'image/png')), x = await native.exportPng({ name: docTitle(), bytes: new Uint8Array(await bl.arrayBuffer()) });
@@ -882,10 +926,11 @@ function pdfPage(size) {
   const opt = [[l, s, true], [s, l, false]].map(([W, H, land]) => ({ W, H, land, d: SC.find(d => b.w * 10 / d <= W - 2 * M && b.h * 10 / d <= H - 2 * M - foot) || 5000 })).sort((p, q) => p.d - q.d)[0];
   const { W, H, land, d } = opt, aw = W - 2 * M, ah = H - 2 * M - foot, vw = aw * d / 10, vh = ah * d / 10;
   const tot = geo().rooms.reduce((q, x) => q + x.area, 0), bar = [50, 100, 200, 500, 1000, 2000, 5000].find(v => v * 10 / d >= 18) || 5000;
-  const html = `<!doctype html><meta charset="utf-8"><style>@page{size:${W}mm ${H}mm;margin:0}html,body{margin:0;width:${W}mm;height:${H - .5}mm;overflow:hidden;font:9pt 'Segoe UI',Arial,sans-serif;color:#1b2636}
-.p{position:absolute;left:${M}mm;top:${M}mm;width:${aw}mm;height:${ah}mm}.c{position:absolute;left:${M}mm;right:${M}mm;bottom:${M}mm;height:11mm;border-top:.4mm solid #1b2636;display:flex;align-items:flex-end;gap:10mm}
-.c b{font-size:13pt;flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.s{border:solid #1b2636;border-width:0 .3mm .3mm;width:${bar * 10 / d}mm;text-align:center;font-size:8pt}</style>
-<svg class="p" viewBox="${b.x + b.w / 2 - vw / 2} ${b.y + b.h / 2 - vh / 2} ${vw} ${vh}">${sheetSVG()}</svg>
+  const S = style(), ink = S.ink, vx = b.x + b.w / 2 - vw / 2, vy = b.y + b.h / 2 - vh / 2, u = d / 10; // u : cm du plan par mm de papier
+  const html = `<!doctype html><meta charset="utf-8"><style>*{-webkit-print-color-adjust:exact;print-color-adjust:exact}.bg{position:absolute;left:0;top:0;width:${W}mm;height:${H - .5}mm}@page{size:${W}mm ${H}mm;margin:0}html,body{margin:0;width:${W}mm;height:${H - .5}mm;overflow:hidden;font:9pt 'Segoe UI',Arial,sans-serif;color:${ink}}
+.p{position:absolute;left:${M}mm;top:${M}mm;width:${aw}mm;height:${ah}mm}.c{position:absolute;left:${M}mm;right:${M}mm;bottom:${M}mm;height:11mm;border-top:.4mm solid ${ink};display:flex;align-items:flex-end;gap:10mm}
+.c b{font-size:13pt;flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.s{border:solid ${ink};border-width:0 .3mm .3mm;width:${bar * 10 / d}mm;text-align:center;font-size:8pt}</style>
+${S.grid ? `<svg class="bg" viewBox="${vx - M * u} ${vy - M * u} ${W * u} ${(H - .5) * u}">${Styles.sheet(styleKey(), vx - M * u, vy - M * u, W * u, H * u)}</svg>` : ''}<svg class="p" viewBox="${vx} ${vy} ${vw} ${vh}">${sheetSVG()}</svg>
 <div class="c"><b>${esc(docTitle())}</b>${tot ? `<span>Surface totale ${m2(tot)}</span>` : ''}<span>Échelle 1:${d} (${size})</span><span class="s">${bar / 100} m</span><span>${new Date().toLocaleDateString('fr-FR')}</span></div>`;
   return { html, landscape: land, d };
 }
@@ -894,8 +939,18 @@ async function exportPDF(size) {
   const x = await native.exportPdf({ name: docTitle(), html: p.html, size, landscape: p.landscape });
   if (x && x.error) toast('Export impossible : ' + x.error); else if (x) toast('PDF exporté à l’échelle 1:' + p.d);
 }
-function example() {
-  const d = blank(); d.name = 'Exemple'; doc = d; cache = null; const t0 = wallT;
+// choix du style : miniatures du plan ouvert (ou de l'exemple s'il est vide)
+async function styleDialog() {
+  const keep = doc, cur0 = styleKey(); doc = doc.walls.length ? { ...doc } : exampleDoc(); cache = null; let h = '';
+  try {
+    const b = bounds(false), m = 25; for (const k of Object.keys(Styles.all)) { doc.style = k; cache = null; h += `<button data-a="${k}" aria-pressed="${k === cur0}"><svg viewBox="${b.x - m} ${b.y - m} ${b.w + 2 * m} ${b.h + 2 * m}" style="background:${Styles.all[k].paper}">${Styles.sheet(k, b.x - m, b.y - m, b.w + 2 * m, b.h + 2 * m)}${sheetSVG(false)}</svg><span>${Styles.all[k].name}</span></button>`; }
+  } finally { doc = keep; cache = null; }
+  const k = await ask('Style du plan', 'Il s’applique à l’écran, à l’image PNG et au PDF.', '', `<div class="styles">${h}</div>`);
+  if (!k || k === cur0) return; if (k === 'simple') delete doc.style; else doc.style = k; commit(); toast('Style : ' + Styles.all[k].name);
+}
+function example() { loadDoc(exampleDoc(), null, false); commit(); undoS = []; setDirty(false); autosave(); }
+function exampleDoc() {
+  const keep = doc, d = blank(); d.name = 'Exemple'; doc = d; cache = null; const t0 = wallT;
   wallT = 20; addRoom({ x: 0, y: 0 }, { x: 1020, y: 720 });
   wallT = 10; [[[600, 0], [600, 720]], [[600, 330], [1020, 330]], [[600, 430], [1020, 430]], [[820, 430], [820, 720]], [[0, 430], [260, 430]]].forEach(([a, b]) => addWall({ x: a[0], y: a[1] }, { x: b[0], y: b[1] }));
   wallT = t0; const W = doc.walls, op = (w, kind, pos, w2, fh, fs) => d.openings.push({ id: nid(), kind, wall: W[w].id, pos, w: w2 || OPEN[kind].w, fh: !!fh, fs: !!fs });
@@ -905,7 +960,7 @@ function example() {
   it('table', 440, 215, 90); it('evier', 60, 40, 0); it('plaque', 140, 40, 0); it('plan', 230, 40, 0); it('frigo', 320, 43, 0); it('cheminee', 35, 270, 270);
   it('baignoire', 715, 672, 180); it('vasque', 629, 575, 270); it('wc', 920, 676, 180); it('lavelinge', 980, 560, 90);
   d.names = [[300, 520, 'Séjour'], [810, 180, 'Chambre'], [810, 380, 'Couloir'], [710, 570, 'Salle de bain'], [920, 570, 'WC']].map(([x, y, name], i) => ({ x, y, name, tint: ['#ffffff', '#f6ecd9', '#ffffff', '#dfeaf7', '#dfeaf7'][i] }));
-  loadDoc(d, null, false); commit(); undoS = []; setDirty(false); autosave();
+  doc = keep; cache = null; return d;
 }
 
 $('#lvb').addEventListener('click', e => { const b = e.target.closest('[data-lv]'); if (!b) return; b.blur(); if (b.dataset.lv === '+') newLevelDialog(); else setLevel(+b.dataset.lv); });
@@ -932,7 +987,7 @@ on('#sync', () => Sync.account()); on('#new', newDoc); on('#open', openFile); on
 on('#export', () => { $('#exp').hidden = !$('#exp').hidden; });
 on('#pdf4', () => { closeMenu(); exportPDF('A4'); }); on('#pdf3', () => { closeMenu(); exportPDF('A3'); }); on('#png', () => { closeMenu(); exportPNG(); });
 on('#dims', () => { showDims = !showDims; $('#dims').setAttribute('aria-pressed', showDims); render(); });
-on('#zin', () => zoom(1.25)); on('#zout', () => zoom(.8)); on('#fit', fit); on('#ex', example); on('#start', () => setTool('piece'));
+on('#style', styleDialog); on('#zin', () => zoom(1.25)); on('#zout', () => zoom(.8)); on('#fit', fit); on('#ex', example); on('#start', () => setTool('piece'));
 $('#docname').addEventListener('change', e => { doc.name = e.target.value.trim() || 'Plan'; commit(); });
 window.addEventListener('resize', render); window.addEventListener('beforeunload', autosave);
 

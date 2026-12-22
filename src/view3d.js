@@ -32,15 +32,15 @@ const View3D = (() => {
     sun = new T.DirectionalLight('#fff1d8', 2.3); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0006; sun.shadow.normalBias = .02; scene.add(sun, sun.target);
     for (const [c, i, p] of [['#dfe9ff', .7, [6, 5, -3]], ['#fff3df', .45, [-2, 3, -8]]]) { const l = new T.DirectionalLight(c, i); l.position.set(...p); scene.add(l); }
     cam = new T.PerspectiveCamera(35, 1, .05, 400); orb = new T.OrbitControls(cam, ren.domElement); Object.assign(orb, { maxPolarAngle: 1.5, minDistance: 1.5, enableDamping: !matchMedia('(prefers-reduced-motion:reduce)').matches, screenSpacePanning: false }); orb.addEventListener('change', () => { dirty = true; });
-    floors = { parquet: tex('parquet'), carrelage: tex('carrelage'), beton: tex('beton') }; covers = { tuile: cover('tuile'), ardoise: cover('ardoise'), zinc: cover('zinc'), herbe: cover('herbe'), grain: cover('grain') }; events();
+    floors = { parquet: tex('parquet'), carrelage: tex('carrelage'), pierre: tex('pierre'), beton: tex('beton') }; covers = { tuile: cover('tuile'), ardoise: cover('ardoise'), zinc: cover('zinc'), herbe: cover('herbe'), grain: cover('grain') }; events();
   }
   function tex(kind) {
     const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = c.height = 512; let s = 11; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647;
     if (kind === 'parquet') for (let r = 0; r < 8; r++) for (let i = -1; i < 3; i++) {
       const x = i * 256 + (r * 97) % 256, y = r * 64; g.fillStyle = `hsl(${31 + rnd() * 4} ${42 + rnd() * 8}% ${64 + rnd() * 9}%)`; g.fillRect(x, y, 256, 64); g.strokeStyle = 'rgba(110,70,30,.10)';
       for (let k = 0; k < 6; k++) { const v = y + 6 + rnd() * 52; g.beginPath(); g.moveTo(x + 4, v); g.bezierCurveTo(x + 80, v + 5 * rnd(), x + 170, v - 5 * rnd(), x + 252, v); g.stroke(); } g.strokeStyle = 'rgba(80,50,20,.38)'; g.strokeRect(x, y, 256, 64);
-    } else if (kind === 'carrelage') { g.fillStyle = '#b9c6d0'; g.fillRect(0, 0, 512, 512); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { g.fillStyle = `hsl(205 24% ${87 + rnd() * 4}%)`; g.fillRect(i * 128 + 2, j * 128 + 2, 124, 124); } } else { g.fillStyle = '#c4c7cb'; g.fillRect(0, 0, 512, 512); for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(${rnd() > .5 ? '255,255,255' : '70,75,85'},.10)`; g.fillRect(rnd() * 512, rnd() * 512, 2 + rnd() * 4, 2 + rnd() * 3); } }
-    const t = new T.CanvasTexture(c), k = kind === 'parquet' ? 160 : 120; t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(1 / k, 1 / k); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t;
+    } else if (kind === 'carrelage') { g.fillStyle = '#b9c6d0'; g.fillRect(0, 0, 512, 512); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { g.fillStyle = `hsl(205 24% ${87 + rnd() * 4}%)`; g.fillRect(i * 128 + 2, j * 128 + 2, 124, 124); } } else if (kind === 'pierre') { g.fillStyle = '#c3baa9'; g.fillRect(0, 0, 512, 512); for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { g.fillStyle = `hsl(${38 + rnd() * 6} ${20 + rnd() * 8}% ${80 + rnd() * 6}%)`; g.fillRect(i * 512 / 3 + 1.5, j * 512 / 3 + 1.5, 512 / 3 - 3, 512 / 3 - 3); } } else { g.fillStyle = '#c4c7cb'; g.fillRect(0, 0, 512, 512); for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(${rnd() > .5 ? '255,255,255' : '70,75,85'},.10)`; g.fillRect(rnd() * 512, rnd() * 512, 2 + rnd() * 4, 2 + rnd() * 3); } }
+    const t = new T.CanvasTexture(c), k = kind === 'parquet' ? 160 : kind === 'pierre' ? 135 : 120; t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(1 / k, 1 / k); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t;
   }
 
   // textures claires, teintées par la couleur de la matière
@@ -65,11 +65,6 @@ const View3D = (() => {
   const toShape = (L, holes = []) => { const f = (o, P) => { P.forEach((a, i) => (i ? o.lineTo(a.x, -a.y) : o.moveTo(a.x, -a.y))); return o; }; const s = f(new T.Shape(), L); for (const h of holes) s.holes.push(f(new T.Path(), h)); return s; };
   const flat = (p, shape, m, h) => { const o = new T.Mesh(new T.ShapeGeometry(shape), m); o.rotation.x = -Math.PI / 2; o.position.y = h; o.receiveShadow = true; p.add(o); return o; };
   const dispose = o => o && o.traverse(m => m.geometry && m.geometry.dispose());
-  function floorOf(r) {
-    const n = nameOf(r); if (n && n.sol) return n.sol; const t = plain(n ? n.name : '');
-    if (/garage|cave|terrasse|atelier|balcon/.test(t)) return 'beton'; if (/bain|wc|toilet|douche|buander|cuisine$/.test(t)) return 'carrelage';
-    return doc.items.some(i => ['wc', 'wcsuspendu', 'douche', 'douche2', 'baignoire', 'baignoireangle', 'baignoireilot', 'lavelinge'].includes(i.type) && G.inside(i, r.poly)) ? 'carrelage' : 'parquet';
-  }
   function corners(i, k = 0) { return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => itemCorner({ ...i, w: i.w + k, h: i.h + k }, a, b)); }
   let roofG = null, roofTop = 0, roofNote = '', covers = {};
   let LV = [], upto = 0, wl = 0; // niveaux construits, niveau du haut affiché, niveau visité
