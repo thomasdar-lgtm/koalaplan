@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = '1.10.0';
+const APP_VERSION = '1.11.0';
 const G = window.Geo, FU = window.Furniture;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -303,7 +303,8 @@ function draw() {
 }
 let SEL = '#2563eb', RED = '#e5383b'; // selon le style du plan
 function handle(p, id, cls = '') { const r = (touchUI ? 13 : 6) / view.k; return `<circle data-k="handle" data-id="${id}" class="${cls}" cx="${p.x}" cy="${p.y}" r="${r}" fill="#fff" stroke="${SEL}" stroke-width="${2 / view.k}" style="cursor:grab"/>`; }
-function selObj() { return sel && sel.k !== 'room' ? doc[sel.k].find(o => o.id === sel.id) : null; }
+window.__drag = () => drag;
+function selObj() { return sel && sel.k !== 'room' && sel.k !== 'multi' ? doc[sel.k].find(o => o.id === sel.id) : null; }
 function selRoom() { return sel && sel.k === 'room' ? geo().rooms.find(r => G.inside(sel.p, r.poly)) : null; }
 function itemCorner(i, sx, sy) { const a = i.rot * Math.PI / 180, x = sx * i.w / 2, y = sy * i.h / 2; return { x: i.x + x * Math.cos(a) - y * Math.sin(a), y: i.y + x * Math.sin(a) + y * Math.cos(a) }; }
 function overlay() {
@@ -338,7 +339,7 @@ function overlay() {
     }
     s += `<circle cx="${cur.x}" cy="${cur.y}" r="${(cur.snap ? 7 : 3.5) / k}" fill="${cur.snap ? 'none' : SEL}" stroke="${cur.snap ? RED : SEL}" stroke-width="${lw}" pointer-events="none"/>`;
   }
-  return `<g id="ov">${s}</g>`;
+  return `<g id="ov">${s}${Multi.overlay()}</g>`;
 }
 // distances de l'ouverture aux coins intérieurs du mur
 function wallEnds(w) {
@@ -552,16 +553,17 @@ function setRoomSide(r, which, L) {
   if (w) { shiftWall(w.o, d, L - G.dist(e.p, e.q)); sel.p = { x: sel.p.x, y: sel.p.y }; }
 }
 function del() {
+  if (Multi.isOn()) { Multi.del(); return; }
   const o = selObj(); if (!o) return;
   doc[sel.k] = doc[sel.k].filter(x => x !== o);
   if (sel.k === 'walls') doc.openings = doc.openings.filter(x => x.wall !== o.id);
   sel = null; commit();
 }
 function duplicate() {
-  const o = selObj(); if (!o || !['items', 'texts'].includes(sel.k)) return;
+  const o = selObj(); if (Multi.isOn() || selRoom()) { Multi.duplicate(); return; } if (!o || !['items', 'texts'].includes(sel.k)) return;
   const c = { ...o, id: nid(), x: o.x + 30, y: o.y + 30 }; doc[sel.k].push(c); sel = { k: sel.k, id: c.id }; commit();
 }
-function rotate90() { if (place) { place.rot = (place.rot + 90) % 360; place.man = true; render(); return; } const o = selObj(); if (o && sel.k === 'items') { o.rot = (o.rot + 90) % 360; commit(); } }
+function rotate90() { if (place) { place.rot = (place.rot + 90) % 360; place.man = true; render(); return; } if (Multi.isOn()) { Multi.rotate(); return; } const o = selObj(); if (o && sel.k === 'items') { o.rot = (o.rot + 90) % 360; commit(); } }
 function nearestWall(p, max) { let b = null, bd = max; for (const w of doc.walls) { const W = body(w), r = G.project(p, W.a, W.b); if (r.d - w.t / 2 < bd) { bd = r.d - w.t / 2; b = { w, r }; } } return b; }
 function ghostOpening(p) {
   const n = nearestWall(p, 40 / view.k), kind = tool === 'porte' ? doorKind : winKind;
@@ -599,6 +601,8 @@ function snapItem(i, p) { // dos contre le mur le plus proche
 /* ---------- Outils et souris ---------- */
 const HINTS = {
   select: 'Cliquer pour sélectionner, glisser pour déplacer. Molette : zoom. Glisser dans le vide : se déplacer.',
+  multi: 'Cliquer les éléments un par un, ou tracer un cadre autour. Glisser la sélection pour la déplacer.',
+  bouger: 'Glisser la pièce à sa nouvelle place. Échap : annuler.',
   mur: 'Cliquer le départ puis chaque angle, ou taper la longueur puis Entrée. Échap pour finir.',
   piece: 'Cliquer deux coins opposés, ou taper les dimensions intérieures (ex. 4x3,5) puis Entrée.',
   porte: 'Cliquer sur un mur. Le côté de la souris donne le sens d’ouverture.', fenetre: 'Cliquer sur un mur.',
@@ -609,14 +613,14 @@ const HINTS = {
 function cancelDraw() { draft = null; typed = ''; place = null; }
 function chrome() {
   const f = $('#fin'), drawing = draft && draft.a && ['mur', 'piece', 'decoupe', 'cote'].includes(tool);
-  f.hidden = !(touchUI && (drawing || place)); f.textContent = tool === 'mur' && drawing ? 'Terminer le mur' : 'Annuler';
-  const s = phone() && (sel || sheetOpen); document.body.classList.toggle('sheet', !!s); $('#sheetb').hidden = !phone() || !!place || tool !== 'select';
+  f.hidden = !(touchUI && (drawing || place || tool === 'bouger')); f.textContent = tool === 'mur' && drawing ? 'Terminer le mur' : 'Annuler';
+  const many = Multi.isOn() || tool === 'multi', s = phone() && (many ? sheetOpen : tool !== 'bouger' && (sel || sheetOpen)); document.body.classList.toggle('sheet', !!s); $('#sheetb').hidden = !phone() || !!place || tool !== 'select' && tool !== 'multi'; $('#sheetb').textContent = Multi.isOn() ? Multi.sum(Multi.count(), 'élément', 'éléments') + ' : actions' : tool === 'multi' ? 'Options' : 'Meubles';
 }
 let sheetOpen = false;
 function setTool(t) {
-  cancelDraw(); tool = t; if (t !== 'select') sel = null;
+  const was = tool; cancelDraw(); tool = t; if (t === 'multi') { sheetOpen = false; if (sel && sel.k === 'room') sel = null; if (sel && !Multi.isOn()) sel = { k: 'multi', list: Multi.list() }; } else if (t !== 'select') sel = null; else if (was === 'multi' && Multi.isOn()) Multi.pick(Multi.list());
   document.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === t));
-  $('#hint').textContent = touchUI ? HINTS[t].replace(/Cliquer/g, 'Toucher').replace(/cliquer/g, 'toucher').replace('Molette : zoom.', 'Deux doigts : zoom.').replace(' Échap pour finir.', '').replace('Échap : annuler.', '').replace(' R : tourner.', '') : HINTS[t]; svg.style.cursor = t === 'select' ? 'default' : 'crosshair'; render(); panel();
+  $('#hint').textContent = touchUI ? HINTS[t].replace(/Cliquer/g, 'Toucher').replace(/cliquer/g, 'toucher').replace('Molette : zoom.', 'Deux doigts : zoom.').replace(' Échap pour finir.', '').replace('Échap : annuler.', '').replace(' R : tourner.', '') : HINTS[t]; svg.style.cursor = t === 'select' || t === 'multi' ? 'default' : t === 'bouger' ? 'move' : 'crosshair'; render(); panel();
 }
 function hud() {
   const h = $('#hud'); let t = '';
@@ -663,7 +667,7 @@ let touchUI = false; const fingers = new Map(); let pinch = null, ignore = false
 const phone = () => innerWidth <= 700;
 function markTouch(e) { const t = e.pointerType === 'touch' || e.pointerType === 'pen'; if (t !== touchUI) { touchUI = t; document.body.classList.toggle('touch', t); render(); chrome(); } }
 function startPinch() {
-  if (drag && drag.on) { doc.walls = doc.walls.filter(w => G.len(w) >= 1); commit(); } else if (drag && drag.mode === 'draw') draft = null;
+  if (drag && drag.on) { Multi.drop(drag); doc.walls = doc.walls.filter(w => G.len(w) >= 1); commit(); } else if (drag && drag.mode === 'draw') draft = null;
   if (place) cancelDraw(); drag = null; const [a, b] = [...fingers.values()], r = svg.getBoundingClientRect(), m = { x: (a.x + b.x) / 2 - r.left, y: (a.y + b.y) / 2 - r.top };
   pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, k: view.k, w: { x: view.x + m.x / view.k, y: view.y + m.y / view.k } }; render();
 }
@@ -709,10 +713,22 @@ svg.addEventListener('pointerdown', e => { fingers.set(e.pointerId, { x: e.clien
   if (tool === 'texte') { const t = { id: nid(), x: Math.round(p.x), y: Math.round(p.y), s: 25, text: 'Texte' }; doc.texts.push(t); setTool('select'); sel = { k: 'texts', id: t.id }; commit(); setTimeout(() => { const i = $('#panel [data-f=text]'); if (i) { i.focus(); i.select(); } }); return; }
   const h = e.target.closest('[data-k]'); let k = h && h.dataset.k, id = h && h.dataset.id;
   if (touchUI && k !== 'handle') { const q = pick(p); if (q) ({ k, id } = q); }
+  if (tool === 'bouger') { // déplacer une pièce entière
+    const r = geo().rooms.find(r => G.inside(p, r.poly) && !r.holes.some(h => G.inside(p, h))); if (!r) { toast('Glisse depuis l’intérieur de la pièce'); drag = null; return; }
+    sel = { k: 'room', p: { ...r.label } }; drag = { mode: 'room', r, p0: p }; render(); panel(); return;
+  }
+  const add = e.shiftKey || e.ctrlKey || e.metaKey, obj = k && k !== 'room' && k !== 'handle', base = Multi.list();
+  if (k !== 'handle' && (tool === 'multi' || add || Multi.isOn())) {
+    if (Multi.isOn() && (obj ? Multi.has(k, id) : !add && Multi.inBox(p))) { // glisser la sélection ; un simple clic l'ajuste
+      drag = { mode: 'group', p0: p, click: () => { if (obj && (add || tool === 'multi')) Multi.toggle(k, id); else if (obj) { sel = { k, id }; render(); panel(); } else if (tool !== 'multi') { const r = k === 'room' && geo().rooms[+id]; sel = r ? { k: 'room', p: { ...r.label } } : null; render(); panel(); } } }; return;
+    }
+    if (tool === 'multi' || (add && !obj)) { drag = { mode: 'box', p0: p, base, click: () => { if (obj) Multi.toggle(k, id, base); } }; return; }
+  }
   if (k === 'handle') { const o = selObj(); drag = { mode: 'handle', h: id, o, k: sel.k, o0: JSON.parse(JSON.stringify(o)), p0: p }; if (sel.k === 'walls') drag.base = nodeEnds(o[id]).map(([w, en]) => ({ w, e: en, x: w[en].x, y: w[en].y })); return; }
   if (k === 'room') { const rp = geo().rooms[+id]; const wasSel = selRoom() === rp; sel = { k: 'room', p: wasSel ? sel.p : { ...rp.label } }; drag = { mode: 'pan', sx: e.clientX, sy: e.clientY, v: { ...view } }; render(); panel(); return; }
   if (k) {
     sel = { k, id }; const o = selObj(); drag = { mode: 'move', k, o, o0: JSON.parse(JSON.stringify(o)), p0: p };
+    if (add && base.length) drag.click = () => Multi.toggle(k, id, base);
     if (k === 'walls') { drag.base = wallGroup(o).map(([w, en]) => ({ w, e: en, x: w[en].x, y: w[en].y })); const d = G.dirOf(o.a, o.b); drag.n = { x: -d.y, y: d.x }; }
   } else { sel = null; drag = { mode: 'pan', sx: e.clientX, sy: e.clientY, v: { ...view } }; }
   render(); panel();
@@ -722,8 +738,13 @@ svg.addEventListener('pointermove', e => {
   if (pinch) { if (fingers.size >= 2) movePinch(); return; } if (ignore) return;
   if (touchUI && !drag && e.pointerType === 'touch') return;
   const p = toWorld(e); shift = e.shiftKey;
+  if (e.pointerType === 'mouse') Multi.setMouse(p);
   $('#coord').textContent = met(p.x) + ' ; ' + met(p.y) + ' m';
   if (drag && drag.mode === 'pan') { view.x = drag.v.x - (e.clientX - drag.sx) / view.k; view.y = drag.v.y - (e.clientY - drag.sy) / view.k; render(); return; }
+  if (drag && (drag.mode === 'group' || drag.mode === 'room' || drag.mode === 'box')) {
+    if (!drag.on && !drag.p1 && G.dist(p, drag.p0) * view.k < (touchUI ? 8 : 4)) return;
+    if (drag.mode === 'box') drag.p1 = p; else { drag.on = true; Multi.drag(drag, p); } render(); return;
+  }
   if (drag && (drag.mode === 'move' || drag.mode === 'handle')) { if (!drag.on && G.dist(p, drag.p0) * view.k < 4) return; drag.on = true; doDrag(p); cache = null; render(); return; }
   if (tool === 'gomme') {
     cur = p;
@@ -762,10 +783,12 @@ svg.addEventListener('pointerup', e => {
   const d = drag; drag = null; if (!d) return;
   if (d.mode === 'era') { const x = draft && draft.era; draft = null; if (x) erase(x); return; }
   if (d.mode === 'draw') { if (draft && draft.a && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 14) finishSegment(snap(toWorld(e), draft.a, tool === 'cote')); return; }
-  if (d.on) { doc.walls = doc.walls.filter(w => G.len(w) >= 1); doc.openings = doc.openings.filter(wallOf); commit(); }
+  if (d.mode === 'box' && d.p1) { Multi.boxEnd(d); return; }
+  if (!d.on && d.click) { d.click(); return; }
+  if (d.on) { Multi.drop(d); doc.walls = doc.walls.filter(w => G.len(w) >= 1); doc.openings = doc.openings.filter(wallOf); commit(); }
 });
-svg.addEventListener('pointercancel', e => { if (lift(e)) return; if (drag && drag.on) commit(); drag = null; });
-svg.addEventListener('pointerleave', () => { if (!drag && !(draft && draft.a)) { cur = null; if (draft) draft = null; render(); } });
+svg.addEventListener('pointercancel', e => { if (lift(e)) return; const d = drag; drag = null; if (d && d.on) { Multi.drop(d); commit(); } else render(); });
+svg.addEventListener('pointerleave', () => { if (!drag) Multi.setMouse(null); if (!drag && !(draft && draft.a)) { cur = null; if (draft) draft = null; render(); } });
 svg.addEventListener('dblclick', () => { if (tool === 'mur') { draft = null; render(); } else if (sel) { const i = $('#panel [data-f=name],#panel [data-f=text]'); if (i) { i.focus(); i.select(); } } });
 
 window.addEventListener('keyup', e => { if (e.code === 'Space') space = false; shift = e.shiftKey; });
@@ -779,7 +802,9 @@ window.addEventListener('keydown', e => {
   if (c) {
     if (key === 'z') { e.preventDefault(); e.shiftKey ? timeTravel(redoS, undoS) : timeTravel(undoS, redoS); }
     if (key === 'y') { e.preventDefault(); timeTravel(redoS, undoS); }
-    if (key === 'd') { e.preventDefault(); duplicate(); } return;
+    if (key === 'd') { e.preventDefault(); duplicate(); }
+    if (!e.repeat && !drag) { if (key === 'a') { e.preventDefault(); Multi.selectAll(); } if (key === 'c') { e.preventDefault(); Multi.copy(); } if (key === 'x') { e.preventDefault(); if (sel && sel.k !== 'room' && sel.k !== 'openings') { Multi.copy(); del(); } } if (key === 'v') { e.preventDefault(); Multi.paste(); } }
+    return;
   }
   if (draft && draft.a && tool !== 'cote') {
     if (/^[0-9]$/.test(e.key) || ((e.key === ',' || e.key === '.') && typed)) { typed += e.key === '.' ? ',' : e.key; render(); return; }
@@ -791,9 +816,10 @@ window.addEventListener('keydown', e => {
   if (e.key === 'Escape') { closeMenu(); if (typed) { typed = ''; render(); } else if (draft && draft.a) { draft = null; render(); } else { sel = null; setTool('select'); } return; }
   if (e.key === 'Delete' || e.key === 'Backspace') { del(); return; }
   const o = selObj(), ar = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (ar && Multi.isOn()) { e.preventDefault(); const s = e.shiftKey ? 10 : 1; Multi.nudge(ar[0] * s, ar[1] * s); return; }
   if (ar && o && (sel.k === 'items' || sel.k === 'texts')) { e.preventDefault(); const s = e.shiftKey ? 10 : 1; o.x += ar[0] * s; o.y += ar[1] * s; commit(); return; }
   if (key === 'r') rotate90();
-  const t = { v: 'select', m: 'mur', p: 'piece', d: 'decoupe', g: 'gomme', o: 'porte', f: 'fenetre', c: 'cote', t: 'texte' }[key]; if (t) setTool(t);
+  const t = { v: 'select', s: 'multi', m: 'mur', p: 'piece', d: 'decoupe', g: 'gomme', o: 'porte', f: 'fenetre', c: 'cote', t: 'texte' }[key]; if (t) setTool(t);
   if (key === '0') fit();
 });
 
@@ -824,7 +850,8 @@ function alignUI(w) {
 function panel() {
   const o = selObj(), r = selRoom(), el = $('#panel'), top = el.scrollTop; let h = '';
   const thick = v => `<p class="l">Épaisseur</p>` + seg('t', [[20, '20 cm'], [30, '30 cm'], [10, '10 cm'], [7, '7 cm']], v);
-  if (tool === 'mur' || tool === 'piece') h = `<h2>${tool === 'mur' ? 'Mur' : 'Pièce'}</h2>${thick(wallT)}${fld('Autre épaisseur', 'wallT', cmv(wallT))}<p class="n">20 cm et plus pour l’extérieur, 7 ou 10 cm pour une cloison.</p>`;
+  if (Multi.isOn() || tool === 'multi' || tool === 'bouger') h = Multi.panelHTML();
+  else if (tool === 'mur' || tool === 'piece') h = `<h2>${tool === 'mur' ? 'Mur' : 'Pièce'}</h2>${thick(wallT)}${fld('Autre épaisseur', 'wallT', cmv(wallT))}<p class="n">20 cm et plus pour l’extérieur, 7 ou 10 cm pour une cloison.</p>`;
   else if (tool === 'porte' || tool === 'fenetre') { const D = tool === 'porte'; h = `<h2>${D ? 'Porte' : 'Fenêtre'}</h2>` + seg('kind', Object.entries(OPEN).filter(([k]) => (k === 'fenetre' || k === 'baie') !== D).map(([k, v]) => [k, v.name]), D ? doorKind : winKind); }
   else if (tool === 'gomme') h = '<h2>Gomme</h2><p class="n"><b>Clic</b> : retire le pan de mur en rouge, entre deux croisements.</p><p class="n"><b>Glisser</b> le long du mur : retire seulement la longueur choisie.</p><p class="n">Les portes et fenêtres de la partie retirée disparaissent aussi.</p>';
   else if (tool === 'decoupe') h = '<h2>Découpe</h2><p class="n">1. Clique l’angle de la pièce à retirer.<br>2. Clique un point à l’intérieur : la zone rouge est enlevée et les murs se referment.</p><p class="n">Pour une taille exacte, tape par exemple 1,5x1 (largeur x profondeur, en mètres) puis Entrée.</p>';
@@ -832,18 +859,18 @@ function panel() {
     const n = nameOf(r) || { name: '', tint: TINTS[0] }, q = roomIsRect(r) && rectSides(r);
     h = `<h2>Pièce</h2><p class="big">${m2(r.area)}</p><label class="f"><span>Nom</span><span class="i"><input data-f="name" value="${esc(n.name)}" placeholder="Sans nom"></span></label><div class="chips">${ROOM_NAMES.map(x => `<button data-name="${x}">${x}</button>`).join('')}</div>` +
       (q ? fld('Largeur intérieure', 'rw', cmv(G.dist(q.W.p, q.W.q))) + fld('Profondeur intérieure', 'rh', cmv(G.dist(q.H.p, q.H.q))) : '') +
-      btn('cut', 'Retirer un angle') + `<p class="l">Couleur du sol</p><div class="tints">${TINTS.map((c, i) => `<button data-tint="${c}" style="background:${c}" aria-label="Couleur ${i + 1}" aria-pressed="${c === n.tint}"></button>`).join('')}</div><p class="l">Matière du sol (3D et style coloré)</p>` + seg('sol', [['', 'Auto'], ['parquet', 'Parquet'], ['carrelage', 'Carrelage'], ['pierre', 'Pierre'], ['beton', 'Béton']], n.sol || '');
+      btn('cut', 'Retirer un angle') + Multi.roomHTML() + `<p class="l">Couleur du sol</p><div class="tints">${TINTS.map((c, i) => `<button data-tint="${c}" style="background:${c}" aria-label="Couleur ${i + 1}" aria-pressed="${c === n.tint}"></button>`).join('')}</div><p class="l">Matière du sol (3D et style coloré)</p>` + seg('sol', [['', 'Auto'], ['parquet', 'Parquet'], ['carrelage', 'Carrelage'], ['pierre', 'Pierre'], ['beton', 'Béton']], n.sol || '');
   } else if (o && sel.k === 'walls') h = `<h2>Mur</h2>${fld('Longueur (à l’axe)', 'len', cmv(G.len(o)))}${thick(o.t)}${fld('Autre épaisseur', 'wt', cmv(o.t))}${alignUI(o)}<div class="row">${btn('gomme', 'Retirer un pan')}</div>${btn('del', 'Supprimer tout le mur', 'red')}`;
   else if (o && sel.k === 'openings') {
     const e = wallEnds(wallOf(o)), D = !['fenetre', 'baie'].includes(o.kind);
     h = `<h2>${OPEN[o.kind].name}</h2>` + seg('okind', Object.entries(OPEN).filter(([k]) => ['fenetre', 'baie'].includes(k) !== D).map(([k, v]) => [k, v.name]), o.kind) + fld('Largeur', 'ow', cmv(o.w)) + fld('Distance au coin', 'opos', cmv(o.pos - o.w / 2 - e.s)) + fld('Hauteur (3D)', 'ohigh', cmv(o.high || (o.kind === 'fenetre' ? 120 : ['baie', 'passage'].includes(o.kind) ? 215 : 204))) + (o.kind === 'fenetre' ? fld('Allège (3D)', 'osill', cmv(o.sill == null ? 95 : o.sill)) : '') + `<div class="row">${btn('center', 'Centrer')}${o.kind === 'fenetre' || o.kind === 'passage' ? '' : btn('fh', 'Inverser côté') + btn('fs', 'Inverser sens')}</div>${btn('del', 'Supprimer', 'red')}`;
-  } else if (o && sel.k === 'items') h = `<h2>${FU.all[o.type].name}</h2>${fld('Largeur', 'w', cmv(o.w))}${fld('Profondeur', 'h', cmv(o.h))}${fld('Rotation', 'rot', cmv(o.rot), '°')}<label class="f"><span>Étiquette</span><span class="i"><input data-f="label" value="${esc(o.label || '')}"></span></label><div class="row">${btn('rot', 'Tourner')}${btn('flip', 'Miroir')}${btn('dup', 'Dupliquer')}</div>${btn('del', 'Supprimer', 'red')}`;
+  } else if (o && sel.k === 'items') h = `<h2>${FU.all[o.type].name}</h2>${fld('Largeur', 'w', cmv(o.w))}${fld('Profondeur', 'h', cmv(o.h))}${fld('Rotation', 'rot', cmv(o.rot), '°')}<label class="f"><span>Étiquette</span><span class="i"><input data-f="label" value="${esc(o.label || '')}"></span></label><div class="row">${btn('rot', 'Tourner')}${btn('flip', 'Miroir')}</div><div class="row">${btn('dup', 'Dupliquer')}${btn('copy', 'Copier')}</div>${btn('del', 'Supprimer', 'red')}`;
   else if (o && sel.k === 'texts') h = `<h2>Texte</h2><label class="f"><span>Contenu</span><span class="i"><input data-f="text" value="${esc(o.text)}"></span></label>${fld('Taille', 's', cmv(o.s))}${btn('del', 'Supprimer', 'red')}`;
   else if (o && sel.k === 'dims') h = `<h2>Cote</h2><p class="big">${met(G.dist(o.a, o.b))} m</p>${btn('del', 'Supprimer', 'red')}`;
   else {
     const g = geo().rooms, tot = g.reduce((s, x) => s + x.area, 0), L = doc.lv, all = L ? L.reduce((s, _, i) => s + withLevel(i, () => geo().rooms.reduce((a, x) => a + x.area, 0)), 0) : 0;
     h = (L ? `<h2>Niveau</h2><label class="f"><span>Nom</span><span class="i"><input data-f="lvname" value="${esc(L[doc.cur].name)}"></span></label>${fld('Sous plafond', 'lvh', cmv(doc.H || 250))}<div class="row">${btn('lvdel', 'Supprimer ce niveau', 'red')}</div>` : '') +
-      (g.length ? `<h2>Surfaces${L ? ' du niveau' : ''}</h2><table>${g.map((x, i) => `<tr data-room="${i}"><td>${esc((nameOf(x) || {}).name || 'Pièce sans nom')}</td><td>${m2(x.area)}</td></tr>`).join('')}<tr class="tot"><td>Total</td><td>${m2(tot)}</td></tr>${L ? `<tr class="tot"><td>Tous les niveaux</td><td>${m2(all)}</td></tr>` : ''}</table>` : '') + `<h2>Meubles</h2>${library()}`;
+      (g.length ? `<h2>Surfaces${L ? ' du niveau' : ''}</h2><table>${g.map((x, i) => `<tr data-room="${i}"><td>${esc((nameOf(x) || {}).name || 'Pièce sans nom')}</td><td>${m2(x.area)}</td></tr>`).join('')}<tr class="tot"><td>Total</td><td>${m2(tot)}</td></tr>${L ? `<tr class="tot"><td>Tous les niveaux</td><td>${m2(all)}</td></tr>` : ''}</table>` : '') + Multi.pasteBtn() + `<h2>Meubles</h2>${library()}`;
   }
   el.innerHTML = h; el.scrollTop = top; levelBar(); chrome();
 }
@@ -879,6 +906,7 @@ $('#panel').addEventListener('click', e => {
   if (d.set === 'sol' && r) setName(r, { sol: d.v || undefined });
   if (d.set === 'kind') { if (tool === 'porte') doorKind = d.v; else winKind = d.v; panel(); }
   if (d.set === 'okind') { o.kind = d.v; delete o.high; delete o.sill; commit(); }
+  if (d.a && Multi.action(d.a)) { b.blur && b.blur(); return; }
   if (d.a === 'lvdel') delLevel();
   if (d.a === 'cut') setTool('decoupe'); if (d.a === 'gomme') setTool('gomme');
   if (d.a === 'del') del(); if (d.a === 'dup') duplicate(); if (d.a === 'rot') rotate90(); if (d.a === 'flip' && o) { o.flip = !o.flip; commit(); }
@@ -970,14 +998,16 @@ function closeMenu() { $('#exp').hidden = true; $('#moreMenu').hidden = true; $(
 $('#more').addEventListener('click', e => { e.stopPropagation(); const m = $('#moreMenu'), o = m.hidden; closeMenu(); m.hidden = !o; $('#more').setAttribute('aria-expanded', o); });
 $('#moreMenu').addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (!b) return; closeMenu(); $(b.dataset.p).click(); });
 document.addEventListener('pointerdown', e => { if (!e.target.closest('.menu')) { $('#moreMenu').hidden = true; $('#exp').hidden = true; } });
-$('#fin').addEventListener('click', () => { if (tool === 'mur' && draft && draft.a) draft = null; else { cancelDraw(); if (tool === 'meuble') setTool('select'); } render(); });
-$('#sheetb').addEventListener('click', () => { sheetOpen = true; sel = null; panel(); render(); });
-$('#sheetx').addEventListener('click', () => { sheetOpen = false; sel = null; panel(); render(); });
+$('#fin').addEventListener('click', () => { if (tool === 'mur' && draft && draft.a) draft = null; else { cancelDraw(); if (tool === 'meuble' || tool === 'bouger') setTool('select'); } render(); });
+$('#sheetb').addEventListener('click', () => { sheetOpen = true; if (!Multi.isOn()) sel = null; panel(); render(); });
+$('#sheetx').addEventListener('click', () => { sheetOpen = false; if (!Multi.isOn()) sel = null; panel(); render(); });
 window.back = () => { // bouton retour d'Android
   if (!$('#moreMenu').hidden || !$('#exp').hidden) { closeMenu(); return true; }
   if (View3D.opened) { View3D.back(); return true; }
   if (document.querySelector('.kpdlg')) { document.querySelector('.kpdlg').dispatchEvent(new Event('cancel')); return true; }
   if (draft || place) { cancelDraw(); if (tool === 'meuble') setTool('select'); render(); return true; }
+  if (sheetOpen && Multi.isOn()) { sheetOpen = false; panel(); return true; }
+  if (tool === 'bouger') { setTool('select'); return true; }
   if (sel || sheetOpen) { sel = null; sheetOpen = false; panel(); render(); return true; }
   if (tool !== 'select') { setTool('select'); return true; }
   return false;
@@ -988,7 +1018,7 @@ on('#sync', () => Sync.account()); on('#new', newDoc); on('#open', openFile); on
 on('#export', () => { $('#exp').hidden = !$('#exp').hidden; });
 on('#pdf4', () => { closeMenu(); exportPDF('A4'); }); on('#pdf3', () => { closeMenu(); exportPDF('A3'); }); on('#png', () => { closeMenu(); exportPNG(); });
 on('#dims', () => { showDims = !showDims; $('#dims').setAttribute('aria-pressed', showDims); render(); });
-on('#style', styleDialog); on('#zin', () => zoom(1.25)); on('#zout', () => zoom(.8)); on('#fit', fit); on('#ex', example); on('#start', () => setTool('piece'));
+on('#style', styleDialog); on('#paste', () => Multi.paste()); on('#selall', () => Multi.selectAll()); on('#zin', () => zoom(1.25)); on('#zout', () => zoom(.8)); on('#fit', fit); on('#ex', example); on('#start', () => setTool('piece'));
 $('#docname').addEventListener('change', e => { doc.name = e.target.value.trim() || 'Plan'; commit(); });
 window.addEventListener('resize', render); window.addEventListener('beforeunload', autosave);
 
