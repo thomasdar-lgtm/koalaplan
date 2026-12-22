@@ -21,6 +21,8 @@ def tap(txt):
 print(sh('install', '-r', apk).strip())
 sh('logcat', '-c'); sh('shell', 'am', 'start', '-n', 'com.koala.koalaplan/.MainActivity'); time.sleep(12)
 print(sh('shell', 'dumpsys', 'activity', 'activities').split('mResumedActivity')[-1][:200])
+if find('Commencer un plan', 25) is None: # premier démarrage de la WebView de l'émulateur parfois bloqué : une seule relance
+    print('premier lancement bloqué, relance'); shot('0-bloque'); sh('shell', 'am', 'force-stop', 'com.koala.koalaplan'); sh('shell', 'am', 'start', '-n', 'com.koala.koalaplan/.MainActivity'); time.sleep(12)
 nn = nodes(); print('noeuds UI :', len(nn), [ (n.get('class'), n.get('text')[:30], n.get('content-desc')[:30]) for n in nn][:40])
 open(f'{out}/ui.xml', 'w').write(sh('shell', 'cat', '/sdcard/u.xml'))
 shot('1-accueil'); ok('écran d’accueil affiché', find('Commencer un plan') is not None)
