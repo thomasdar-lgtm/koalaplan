@@ -3,16 +3,18 @@
 const View3D = (() => {
   const CUT = 130, EYE = 162, q = s => document.querySelector(s);
   let T, mod, ren, scene, cam, orb, hemi, sun, world = null, opened = false, mode = 'over', full = false, roofOn = false, H = 250, yaw = 0, pitch = 0, look = null, dirty = true, last = 0, raf = 0, C = null, R = 1, solids = [], blocks = [], labels = [], spots = [], outline = [], ceil = null, shell = null, floors = {}, hull = [];
+  let amb = null, pmrem = null, envT = null; const day = { s: 'ete', h: 15 }; // ambiance : saison et heure, gardées sur l'appareil
   const keys = new Set(), tmp = []; let furn = [], doors = [];
   // affichage choisi par l'utilisateur, gardé d'une ouverture à l'autre
   const show = { cats: {}, labels: true, doors: true, ceil: true, shadow: true };
   try { const s = JSON.parse(localStorage.getItem('kp3d') || '{}'); for (const k of ['labels', 'doors', 'ceil', 'shadow']) if (typeof s[k] === 'boolean') show[k] = s[k]; if (s.cats) for (const k in s.cats) show.cats[k] = !!s.cats[k]; } catch (e) { /* préférences illisibles : valeurs par défaut */ }
+  try { const d = JSON.parse(localStorage.getItem('kp3s') || '{}'); if (['ete', 'automne', 'hiver', 'printemps'].includes(d.s)) day.s = d.s; if (d.h >= 5 && d.h <= 22) day.h = d.h; } catch (e) { /* réglage par défaut */ }
   const catOn = c => show.cats[c] !== false;
   function apply() {
     if (!world) return; for (const o of furn) o.visible = catOn(o.userData.cat); for (const e of doors) e.visible = show.doors;
     const w = mode === 'walk'; q('#v3l').classList.toggle('off', !show.labels || roofOn);
     for (const L of LV) { L.ceil.visible = w && L.i === wl && show.ceil; L.g.visible = (w && show.ceil) || L.i <= top3(); } // en visite, la maison entière existe autour de soi
-    if (roofG) roofG.visible = w ? show.ceil : roofOn; scene.background.set(w ? '#bcdaf2' : '#dfe7f1'); sun.castShadow = show.shadow; ren.shadowMap.needsUpdate = true; dirty = true;
+    if (roofG) roofG.visible = w ? show.ceil : roofOn; lighting(); sun.castShadow = show.shadow; world.traverse(o => { if (o.userData.soft) o.visible = show.shadow; }); ren.shadowMap.needsUpdate = true; dirty = true;
     try { localStorage.setItem('kp3d', JSON.stringify(show)); } catch (e) { /* sans stockage, le choix vaut pour cette fois */ }
   }
   function filters() {
@@ -24,15 +26,43 @@ const View3D = (() => {
   const pt = (x, y, h = 0) => new T.Vector3((x - C.x) / 100, h / 100, (y - C.y) / 100);
 
   async function init() {
-    if (!window.THREE) await loadScript('three.js'); if (!window.Models3D) await loadScript('models3d.js');
+    if (!window.THREE) await loadScript('three.js'); if (!window.Models3D) await loadScript('models3d.js'); if (!window.Ambiance) await loadScript('ambiance.js');
     T = window.THREE; if (ren) return;
     ren = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    mod = window.Models3D(T); ren.setPixelRatio(Math.min(devicePixelRatio, 2)); ren.shadowMap.enabled = true; ren.shadowMap.type = T.PCFSoftShadowMap; ren.shadowMap.autoUpdate = false; q('#v3s').prepend(ren.domElement);
-    scene = new T.Scene(); scene.background = new T.Color('#dfe7f1'); hemi = new T.HemisphereLight('#ffffff', '#c9bba6', 1.9); scene.add(hemi);
-    sun = new T.DirectionalLight('#fff1d8', 2.3); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0006; sun.shadow.normalBias = .02; scene.add(sun, sun.target);
-    for (const [c, i, p] of [['#dfe9ff', .7, [6, 5, -3]], ['#fff3df', .45, [-2, 3, -8]]]) { const l = new T.DirectionalLight(c, i); l.position.set(...p); scene.add(l); }
+    mod = window.Models3D(T); ren.setPixelRatio(Math.min(devicePixelRatio, 2)); ren.shadowMap.enabled = true; ren.shadowMap.type = T.PCFShadowMap; ren.toneMapping = T.NeutralToneMapping; ren.toneMappingExposure = 1.04; amb = window.Ambiance(T, mod); ren.shadowMap.autoUpdate = false; q('#v3s').prepend(ren.domElement);
+    scene = new T.Scene(); scene.background = new T.Color('#dfe7f1'); hemi = new T.HemisphereLight('#ffffff', '#e2ddd5', 1.9); scene.add(hemi);
+    sun = new T.DirectionalLight('#fff1d8', 2.3); sun.castShadow = true; const big = ren.capabilities.maxTextureSize >= 8192 && !document.body.classList.contains('touch') ? 4096 : 2048; sun.shadow.mapSize.set(big, big); sun.shadow.radius = 2.2; sun.shadow.bias = -.0006; sun.shadow.normalBias = .02; scene.add(sun, sun.target, amb.sky);
+    for (const [c, i, p] of [['#dfe9ff', .7, [6, 5, -3]], ['#f7f5f1', .5, [-2, 3, -8]]]) { const l = new T.DirectionalLight(c, i); l.position.set(...p); l.userData.i = i; fills.push(l); scene.add(l); }
     cam = new T.PerspectiveCamera(35, 1, .05, 400); orb = new T.OrbitControls(cam, ren.domElement); Object.assign(orb, { maxPolarAngle: 1.5, minDistance: 1.5, enableDamping: !matchMedia('(prefers-reduced-motion:reduce)').matches, screenSpacePanning: false }); orb.addEventListener('change', () => { dirty = true; });
     floors = { parquet: tex('parquet'), carrelage: tex('carrelage'), pierre: tex('pierre'), beton: tex('beton') }; covers = { tuile: cover('tuile'), ardoise: cover('ardoise'), zinc: cover('zinc'), herbe: cover('herbe'), grain: cover('grain') }; events();
+  }
+  const fills = [], wantSky = () => mode === 'walk' || roofOn;
+  // soleil, ciel et reflets selon l'orientation du plan, la saison et l'heure
+  function lighting() {
+    const [a, b] = amb.hours(day.s); day.h = Math.max(a, Math.min(b, day.h)); const S = amb.sunAt(doc.nord || 0, day.s, day.h), L = amb.light(S.alt), w = mode === 'walk', z = LV.length ? LV[LV.length - 1].z + LV[LV.length - 1].H : 250, K = R * 2.2 + z / 100, D = R * 1.15 + z / 200;
+    sun.position.copy(S.dir).multiplyScalar(K).add(sun.target.position); sun.color.copy(L.sun); sun.intensity = L.power; Object.assign(sun.shadow.camera, { left: -D, right: D, top: D, bottom: -D, near: .1, far: K * 2 + 4 }); sun.shadow.camera.updateProjectionMatrix();
+    hemi.intensity = (w ? 2.6 : 1.85) * L.hemi; hemi.color.copy(L.sky); for (const f of fills) f.intensity = f.userData.i * (w ? .8 : .75) * L.hemi; amb.setSky(S.dir, L);
+    const on = wantSky(); amb.sky.visible = on; scene.background.copy(on ? L.hor : new T.Color('#dfe7f1')); scene.fog = on ? new T.Fog(L.hor, w ? 45 : R * 6 + 40, w ? 210 : R * 6 + 260) : null; cam.near = w ? .05 : .25; cam.updateProjectionMatrix();
+    const key = day.s + day.h + (doc.nord || 0); if (key !== lighting.key) { lighting.key = key; try { pmrem = pmrem || new T.PMREMGenerator(ren); const sc = new T.Scene(), v = amb.sky.visible, par = amb.sky.parent; amb.sky.visible = true; amb.sky.position.set(0, 0, 0); sc.add(amb.sky); const t = pmrem.fromScene(sc, 0, .1, 1000); par.add(amb.sky); amb.sky.visible = v; if (envT) envT.dispose(); envT = t; for (const k of ['metal', 'verre', 'miroir', 'eau', 'piscine']) { const m = mod.mat[k]; m.envMap = t.texture; m.envMapIntensity = k === 'verre' ? .5 : .8; m.needsUpdate = true; } } catch (e) { console.warn('reflets indisponibles', e); if (!amb.sky.parent) scene.add(amb.sky); } }
+    ren.shadowMap.needsUpdate = true; dirty = true;
+  }
+  function sunUI() {
+    const n = doc.nord || 0, [a, b] = amb.hours(day.s), hh = h => Math.floor(h) + ' h ' + (h % 1 ? '30' : '00'), rng = (k, t, lo, hi, st, v, o) => `<label>${t}<span><input type="range" data-s="${k}" min="${lo}" max="${hi}" step="${st}" value="${v}"><output>${o}</output></span></label>`;
+    q('#v3sn').innerHTML = `<label>Saison<select data-s="s">${Object.entries(amb.SEASON).map(([k, v]) => `<option value="${k}"${k === day.s ? ' selected' : ''}>${v[0]}</option>`).join('')}</select></label>${rng('h', 'Heure', a, b, .5, day.h, hh(day.h))}${rng('nord', 'Nord du plan', 0, 355, 5, n, n + '°')}<p>Le nord : 0° vers le haut du plan, 90° vers la droite, 180° vers le bas. Il est enregistré avec le plan. La boussole le montre dans la vue.</p><p>Heure légale, à une demi-heure près, pour le sud-ouest de la France.</p>`;
+  }
+  /* ---------- Murs : choix de la pièce ou de la façade ---------- */
+  let wallSel = '';
+  function wallRooms() { const L = LV[top3()]; return L ? withLevel(L.i, () => geo().rooms.map((r, i) => ({ i, r, name: L.rooms[i] ? L.rooms[i].name : guess(r, i), v: (nameOf(r) || {}).mur }))) : []; }
+  function wallUI() {
+    const W = wallRooms(), ext = wallSel === 'ext', cur = ext ? null : W.find(x => String(x.i) === wallSel) || W[0]; if (!ext) wallSel = cur ? String(cur.i) : 'ext';
+    q('#v3mp').innerHTML = `<label>Murs<select data-w="sel">${W.map(x => `<option value="${x.i}"${String(x.i) === wallSel ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}<option value="ext"${wallSel === 'ext' ? ' selected' : ''}>Façade (dehors)</option></select></label>${Murs.html(wallSel === 'ext' ? doc.facade : cur.v, wallSel === 'ext')}${wallSel !== 'ext' && W.length > 1 ? '<button class="b" data-all>Appliquer à tout le niveau</button>' : ''}`;
+  }
+  function setWalls(ch, all) {
+    if (wallSel === 'ext') { const v = Murs.change(doc.facade, ch); if (v) doc.facade = v; else delete doc.facade; } else {
+      const li = LV[top3()].i, base = (wallRooms().find(x => String(x.i) === wallSel) || {}).v, v = Murs.change(base, ch);
+      withLevel(li, () => geo().rooms.forEach((r, i) => { if (!all && String(i) !== wallSel) return; let n = nameOf(r); if (!n) { if (!v) return; n = { x: r.label.x, y: r.label.y, name: '', tint: TINTS[0] }; doc.names.push(n); } if (v) n.mur = v; else delete n.mur; }));
+    }
+    commit(); buildWalls(); if (roofG) buildRoof(); apply(); wallUI();
   }
   function tex(kind) {
     const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = c.height = 512; let s = 11; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647;
@@ -78,7 +108,7 @@ const View3D = (() => {
     LV = []; let z = 0; for (let i = 0; i < n; i++) { const L = withLevel(i, () => buildLevel(i, z, i ? LV[i - 1].stairs : [])); LV.push(L); z += L.H + SLAB; }
     hull = LV.flatMap(L => L.hull); if (!hull.length) hull = [{ x: bb.x, y: bb.y }, { x: bb.x + bb.w, y: bb.y + bb.h }];
     upto = wl = doc.lv ? Math.min(doc.cur, n - 1) : 0;
-    const S = R * 1.15 + z / 200; Object.assign(sun.shadow.camera, { left: -S, right: S, top: S, bottom: -S, near: .5, far: R * 6 + z / 50 }); sun.shadow.camera.updateProjectionMatrix(); sun.position.set(-R * .95, R * 1.75 + z / 100, R * .7); orb.maxDistance = R * 9;
+    sun.target.position.set(0, z / 200, 0); sun.target.updateMatrixWorld(); lighting.key = null; orb.maxDistance = R * 9;
   }
   /* ---------- Terrain et toit ---------- */
   const GCOL = { pelouse: ['#6b8f55', 'herbe'], gravier: ['#cfcac0', 'grain'], sable: ['#e3d2ac', 'grain'] };
@@ -96,10 +126,10 @@ const View3D = (() => {
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(v, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(u, 2)); g.computeVertexNormals(); g.addGroup(0, nt, 0); g.addGroup(nt, v.length / 3 - nt, 1);
     const o = new T.Mesh(g, [mA, mS]); o.castShadow = o.receiveShadow = true; p.add(o); return o;
   }
-  const CCOL = { tuile: '#c4694a', claire: '#dba27c', ardoise: '#66717f', zinc: '#aab4bf' };
+  const CCOL = { tuile: '#b8674c', claire: '#d3a07e', ardoise: '#66717f', zinc: '#aab4bf' };
   function buildRoof() {
     if (roofG) { world.remove(roofG); dispose(roofG); } roofG = new T.Group(); world.add(roofG); roofTop = 0; roofNote = '';
-    const o = Roof.clean(doc.roof), { mat, box } = mod, ds = { side: T.DoubleSide }, top = mod.M(CCOL[o.cover], { map: covers[o.cover === 'claire' ? 'tuile' : o.cover], roughness: o.cover === 'zinc' ? .45 : .9, metalness: o.cover === 'zinc' ? .35 : 0, ...ds }), edge = mod.M('#f4f1ea', ds), wall = mod.M('#f5f3ee', ds), TH = 14, all = [];
+    const o = Roof.clean(doc.roof), { mat, box } = mod, ds = { side: T.DoubleSide }, top = mod.M(CCOL[o.cover], { map: covers[o.cover === 'claire' ? 'tuile' : o.cover], roughness: o.cover === 'zinc' ? .45 : .9, metalness: o.cover === 'zinc' ? .35 : 0, ...ds }), edge = mod.M('#f4f1ea', ds), fc = Murs.get(doc.facade), wall = mod.M(fc.m === 'peint' ? Murs.COL[fc.c][1] : { lambris: '#c79a68', brique: '#a9604a', pierre: '#b5a994', beton: '#b9bcbf' }[fc.m], ds), gable = Murs.clean(doc.facade) ? amb.wallMat(Murs.clean(doc.facade)).clone() : wall, TH = 14, all = []; gable.side = T.DoubleSide;
     LV.forEach((L, i) => {
       const above = i + 1 < LV.length ? LV[i + 1].outs : [], z = L.z + L.H, room = LV[i + 1] ? Math.min(150, LV[i + 1].H - 60) : 1e9;
       for (const P of L.outs) {
@@ -109,7 +139,7 @@ const View3D = (() => {
           const al = { x: -s.up.y, y: s.up.x }, f = Math.hypot(1, s.h(s.up) - s.h({ x: 0, y: 0 })), A = s.poly.map(p => v3(p, z + s.h(p) + TH)), B = s.poly.map(p => v3(p, z + s.h(p))); solid(roofG, A, B, top, edge, a => [(a.x * al.x + a.z * al.y) / 200, (a.x * s.up.x + a.z * s.up.y) * f / 200]);
           for (const a of A) roofTop = Math.max(roofTop, a.y);
         }
-        for (const e of r.ends) if (e.line.length > 2) solid(roofG, e.line.map(([p, h]) => v3(p, z + h)), e.line.map(([p, h]) => v3({ x: p.x + e.in.x * 18, y: p.y + e.in.y * 18 }, z + h)), wall, wall);
+        for (const e of r.ends) if (e.line.length > 2) solid(roofG, e.line.map(([p, h]) => v3(p, z + h)), e.line.map(([p, h]) => v3({ x: p.x + e.in.x * 18, y: p.y + e.in.y * 18 }, z + h)), gable, wall, a => [a.x * -e.in.y + a.z * e.in.x, a.y - z]);
         all.push({ r, z });
       }
     });
@@ -136,7 +166,7 @@ const View3D = (() => {
       if (i) { const sl = new T.Mesh(new T.ExtrudeGeometry(toShape(o, hs), { depth: SLAB, bevelEnabled: false }), mat.mur); sl.rotation.x = -Math.PI / 2; sl.position.y = -SLAB; sl.castShadow = sl.receiveShadow = true; L.g.add(sl); }
     }
     for (const it of doc.items) {
-      const o = new T.Group(), s = new T.Group(); o.position.set(it.x, 0, it.y); o.rotation.y = -it.rot * Math.PI / 180; if (it.flip) o.scale.x = -1; s.position.z = -it.h / 2; o.add(s); L.g.add(o); o.userData.cat = FU.all[it.type].cat; furn.push(o); mod.F[it.type](s, it.w, it.h, L.H, L.H);
+      const o = new T.Group(), s = new T.Group(); o.position.set(it.x, 0, it.y); o.rotation.y = -it.rot * Math.PI / 180; if (it.flip) o.scale.x = -1; s.position.z = -it.h / 2; o.add(s); L.g.add(o); o.userData.cat = FU.all[it.type].cat; furn.push(o); mod.F[it.type](s, it.w, it.h, L.H, L.H); if (!FU.all[it.type].low && it.type !== 'piscine' && it.type !== 'mezzanine') amb.under(o, it.w, it.h); s.traverse(m => { if (m.material === mat.verre) m.castShadow = false; });
       const stair = FU.all[it.type].cat === 'Escaliers' && it.type !== 'trappe'; if (stair || ['poteau', 'gaine', 'cloture', 'grillage', 'muret', 'haie', 'abri'].includes(it.type)) L.blocks.push(it); if (stair) L.stairs.push(corners(it, -1));
     }
     const cm = new T.MeshStandardMaterial({ color: '#fbfaf7', side: T.DoubleSide, emissive: '#fbfaf7', emissiveIntensity: .28 });
@@ -153,7 +183,7 @@ const View3D = (() => {
     doors = [];
     for (const L of LV) withLevel(L.i, () => levelWalls(L));
     if (!roofG) buildRoof();
-    places(LV[top3()]); hemi.intensity = mode === 'walk' ? 2.7 : 1.9; apply();
+    places(LV[top3()]); apply();
   }
   function levelWalls(L) {
     H = L.H; const top = mode !== 'walk' && !full && L.i === upto ? Math.min(CUT, H) : H, { mat, box, cyl } = mod, g = geo(); if (L.shell) { L.g.remove(L.shell); dispose(L.shell); } const shell = L.shell = new T.Group(); L.g.add(shell);
@@ -176,6 +206,8 @@ const View3D = (() => {
       part(s, l, 0, H);
     }
     for (const Q of g.fills) prism(shell, Q, 0, top, mat.mur, mat.coupe);
+    shell.traverse(m => { if (m.material === mat.verre) m.castShadow = false; }); // le soleil passe par les vitres
+    const kinds = new Map(g.rooms.map(r => [r, floorOf(r)])); amb.dress(shell, { H, top, walk: mode === 'walk' && show.ceil, low: L.i ? SLAB : 0, F: amb.faces(H, high, sillOf), facade: Murs.clean(doc.facade), plinth: r => kinds.get(r) !== 'beton' });
   }
   /* ---------- Pièces : étiquettes et point de départ de la visite ---------- */
   const inItem = (p, i, m) => { const a = -i.rot * Math.PI / 180, x = p.x - i.x, y = p.y - i.y; return Math.abs(x * Math.cos(a) - y * Math.sin(a)) < i.w / 2 + m && Math.abs(x * Math.sin(a) + y * Math.cos(a)) < i.h / 2 + m; };
@@ -232,26 +264,39 @@ const View3D = (() => {
     if (mode !== 'walk' || !keys.size) return; const f = keys.has('f') - keys.has('b'), s = keys.has('r') - keys.has('l'); if (!f && !s) return; const v = 165 * dt / Math.hypot(f, s), dx = (-Math.sin(yaw) * f + Math.cos(yaw) * s) * v, dy = (-Math.cos(yaw) * f - Math.sin(yaw) * s) * v; let x = cam.position.x * 100 + C.x, y = cam.position.z * 100 + C.y; const stuck = !free(x, y);
     if (stuck || free(x + dx, y)) x += dx; if (stuck || free(x, y + dy)) y += dy; cam.position.copy(pt(x, y, LV[wl].z + EYE)); dirty = true;
   }
+  function compass() { // le nord, vu depuis la caméra
+    const n = (doc.nord || 0) * Math.PI / 180, v = new T.Vector3(); cam.getWorldDirection(v); if (Math.hypot(v.x, v.z) < .02) v.setFromMatrixColumn(cam.matrixWorld, 1); q('#v3c g').setAttribute('transform', `rotate(${((n - Math.atan2(v.x, -v.z)) * 180 / Math.PI).toFixed(1)})`);
+  }
   function size() { const s = q('#v3s'), w = s.clientWidth, h = s.clientHeight; if (!w || !h) return; ren.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); dirty = true; }
   function tick(t) {
-    if (!opened) return; raf = requestAnimationFrame(tick); const dt = Math.min(.1, (t - last) / 1000); last = t; step(dt); if (mode === 'walk') cam.rotation.set(pitch, yaw, 0, 'YXZ'); else orb.update(); if (!dirty) return; dirty = false; ren.render(scene, cam);
+    if (!opened) return; raf = requestAnimationFrame(tick); const dt = Math.min(.1, (t - last) / 1000); last = t; step(dt); if (mode === 'walk') cam.rotation.set(pitch, yaw, 0, 'YXZ'); else orb.update(); if (!dirty) return; dirty = false; amb.sky.position.copy(cam.position); ren.render(scene, cam); compass();
     if (mode !== 'walk') { const s = q('#v3s'), v = new T.Vector3(); for (const { b, p } of labels) { v.copy(p).project(cam); b.hidden = v.z > 1; b.style.transform = `translate(${((v.x + 1) / 2 * s.clientWidth).toFixed(1)}px,${((1 - v.y) / 2 * s.clientHeight).toFixed(1)}px) translate(-50%,-50%)`; } }
   }
   async function shot() {
-    ren.render(scene, cam); const bl = await new Promise(r => ren.domElement.toBlob(r, 'image/png')); const x = await native.exportPng({ name: doc.name + ' 3D', bytes: new Uint8Array(await bl.arrayBuffer()) }); if (x && x.error) toast('Export impossible : ' + x.error); else if (x) toast(x.msg || 'Image 3D exportée');
+    amb.sky.position.copy(cam.position); ren.render(scene, cam); const bl = await new Promise(r => ren.domElement.toBlob(r, 'image/png')); const x = await native.exportPng({ name: doc.name + ' 3D', bytes: new Uint8Array(await bl.arrayBuffer()) }); if (x && x.error) toast('Export impossible : ' + x.error); else if (x) toast(x.msg || 'Image 3D exportée');
   }
   function roofUI() {
     const r = Roof.clean(doc.roof), sel1 = (k, t, O, v) => `<label>${t}<select data-g="${k}">${Object.entries(O).map(([a, b]) => `<option value="${a}"${a === v ? ' selected' : ''}>${b}</option>`).join('')}</select></label>`, rng = (k, t, a, b, s, u) => `<label>${t}<span><input type="range" data-g="${k}" min="${a}" max="${b}" step="${s}" value="${r[k]}"><output data-u="${u}">${r[k]}${u}</output></span></label>`, pans = r.type !== 'aucun' && r.type !== 'plat';
     q('#v3g').innerHTML = sel1('type', 'Toit', Roof.TYPES, r.type) + (pans ? rng('pitch', 'Pente', 5, 60, 1, '°') + rng('over', 'Débord', 0, 100, 5, ' cm') + (r.type === 'p4' ? '' : sel1('dir', 'Faîtage', { auto: 'Automatique', x: 'Horizontal sur le plan', y: 'Vertical sur le plan' }, r.dir)) + sel1('cover', 'Couverture', Roof.COVERS, r.cover) : '') + (roofNote && pans ? `<p>${roofNote}</p>` : '') + sel1('site', 'Terrain', Roof.GROUNDS, doc.site || 'neutre') + '<p>Clôtures, allées, piscine ou arbres : dans le plan, catégorie Extérieur.</p>';
   }
+  const inView = P => { P.style.left = '0px'; const r = P.getBoundingClientRect(), k = Math.max(8 - r.left, Math.min(0, innerWidth - 8 - r.right)); P.style.left = k + 'px'; }; // menu entier dans l'écran
   function events() {
     const cv = ren.domElement, K = { ArrowUp: 'f', KeyW: 'f', ArrowDown: 'b', KeyS: 'b', ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r' };
     const pop = q('#v3f'), fb = q('#v3-f'), closePop = () => { pop.hidden = true; fb.setAttribute('aria-expanded', false); };
-    fb.onclick = e => { e.stopPropagation(); if (pop.hidden) { filters(); pop.hidden = false; fb.setAttribute('aria-expanded', true); } else closePop(); };
+    fb.onclick = e => { e.stopPropagation(); for (const k in pops) pops[k].shut(); if (pop.hidden) { filters(); pop.hidden = false; fb.setAttribute('aria-expanded', true); inView(pop); } else closePop(); };
     pop.addEventListener('change', e => { const f = e.target.dataset.f; if (!f) return; const v = e.target.checked; if (f === 'all') for (const c of FU.cats) show.cats[c] = v; else if (f.startsWith('cat:')) show.cats[f.slice(4)] = v; else show[f] = v; filters(); apply(); if (f === 'labels' || f === 'doors') return; });
-    document.addEventListener('pointerdown', e => { if (!pop.hidden && !pop.contains(e.target) && e.target !== fb) closePop(); if (!rp.hidden && !rp.contains(e.target) && e.target !== rb) closeRoof(); });
+    const pops = {}; for (const [b, id, ui2] of [['#v3-s', '#v3sn', () => sunUI()], ['#v3-m', '#v3mp', () => { const here = mode === 'walk' && LV[wl].rooms.findIndex(r => G.inside({ x: cam.position.x * 100 + C.x, y: cam.position.z * 100 + C.y }, r.poly)); if (mode === 'walk') wallSel = here >= 0 ? String(here) : 'ext'; else if (roofOn) wallSel = 'ext'; wallUI(); }]]) {
+      const B = q(b), P = q(id), shut = () => { P.hidden = true; B.setAttribute('aria-expanded', false); }; pops[id] = { B, P, shut };
+      B.onclick = () => { const was = P.hidden; closePop(); closeRoof(); for (const k in pops) pops[k].shut(); if (was) { ui2(); P.hidden = false; B.setAttribute('aria-expanded', true); inView(P); } };
+    }
+    q('#v3c').onclick = () => q('#v3-s').click();
+    const sunIn = (e, end) => { const k = e.target.dataset.s; if (!k) return; if (k === 's') day.s = e.target.value; else if (k === 'h') day.h = +e.target.value; else { const v = +e.target.value % 360; if (v) doc.nord = v; else delete doc.nord; } const o = e.target.parentNode.querySelector('output'); if (o) o.textContent = k === 'h' ? Math.floor(day.h) + ' h ' + (day.h % 1 ? '30' : '00') : e.target.value + '°'; const kk = lighting.key; if (!end) lighting.key = day.s + day.h + (doc.nord || 0); lighting(); if (!end) lighting.key = kk; if (end) { try { localStorage.setItem('kp3s', JSON.stringify(day)); } catch (_) { /* pour cette fois */ } if (k === 'nord') commit(); if (k === 's') sunUI(); } };
+    q('#v3sn').addEventListener('input', e => { if (e.target.dataset.s !== 's') sunIn(e, false); }); q('#v3sn').addEventListener('change', e => sunIn(e, true));
+    q('#v3mp').addEventListener('change', e => { if (e.target.dataset.w) { wallSel = e.target.value; wallUI(); } });
+    q('#v3mp').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.wm || b.dataset.wc) setWalls(b.dataset); else if ('all' in b.dataset) { setWalls({}, true); toast('Appliqué à tout le niveau'); } });
+    document.addEventListener('pointerdown', e => { for (const k in pops) { const { B, P, shut } = pops[k]; if (!P.hidden && !P.contains(e.target) && !B.contains(e.target) && !q('#v3c').contains(e.target)) shut(); } if (!pop.hidden && !pop.contains(e.target) && e.target !== fb) closePop(); if (!rp.hidden && !rp.contains(e.target) && e.target !== rb) closeRoof(); });
     const rp = q('#v3g'), rb = q('#v3-g'), closeRoof = () => { rp.hidden = true; rb.setAttribute('aria-expanded', false); };
-    rb.onclick = () => { closePop(); if (!rp.hidden) return closeRoof(); roofUI(); rp.hidden = false; rb.setAttribute('aria-expanded', true); };
+    rb.onclick = () => { closePop(); for (const k in pops) pops[k].shut(); if (!rp.hidden) return closeRoof(); roofUI(); rp.hidden = false; rb.setAttribute('aria-expanded', true); inView(rp); };
     rp.addEventListener('change', e => {
       const f = e.target.dataset.g; if (!f) return; if (f === 'site') { doc.site = e.target.value; if (doc.site === 'neutre') delete doc.site; } else doc.roof = Roof.clean({ ...Roof.clean(doc.roof), [f]: f === 'pitch' || f === 'over' ? parseFloat(String(e.target.value).replace(',', '.')) : e.target.value });
       commit(); if (f === 'site') { const o = world.getObjectByName('sol'); world.remove(o); dispose(o); ground(); } else { buildRoof(); if (mode !== 'walk' && doc.roof.type !== 'aucun') { const was = roofOn && f !== 'type'; roofOn = full = true; upto = wl = LV.length - 1; if (was) { buildWalls(); ui(); } else view('over'); } } roofUI(); apply();
@@ -260,7 +305,7 @@ const View3D = (() => {
     cv.addEventListener('pointerdown', e => { if (document.activeElement) document.activeElement.blur(); if (mode === 'walk') { look = [e.clientX, e.clientY]; cv.setPointerCapture(e.pointerId); } });
     cv.addEventListener('pointermove', e => { if (!look || mode !== 'walk') return; yaw += (e.clientX - look[0]) * .0042; pitch = Math.max(-1.3, Math.min(1.3, pitch + (e.clientY - look[1]) * .0042)); look = [e.clientX, e.clientY]; dirty = true; });
     for (const n of ['pointerup', 'pointercancel']) cv.addEventListener(n, () => { look = null; });
-    window.addEventListener('keydown', e => { if (!opened || /INPUT|SELECT/.test(e.target.tagName)) return; if (e.key === 'Escape' && !q('#v3g').hidden) { q('#v3g').hidden = true; q('#v3-g').setAttribute('aria-expanded', false); return; } if (e.key === 'Escape' && !q('#v3f').hidden) { q('#v3f').hidden = true; q('#v3-f').setAttribute('aria-expanded', false); return; } if (e.key === 'Escape') { mode === 'walk' ? view('over') : close(); return; } if (mode === 'walk' && K[e.code] && !e.ctrlKey) { e.preventDefault(); keys.add(K[e.code]); } });
+    window.addEventListener('keydown', e => { if (!opened || /INPUT|SELECT/.test(e.target.tagName)) return; if (e.key === 'Escape') for (const k in pops) if (!pops[k].P.hidden) { pops[k].shut(); return; } if (e.key === 'Escape' && !q('#v3g').hidden) { q('#v3g').hidden = true; q('#v3-g').setAttribute('aria-expanded', false); return; } if (e.key === 'Escape' && !q('#v3f').hidden) { q('#v3f').hidden = true; q('#v3-f').setAttribute('aria-expanded', false); return; } if (e.key === 'Escape') { mode === 'walk' ? view('over') : close(); return; } if (mode === 'walk' && K[e.code] && !e.ctrlKey) { e.preventDefault(); keys.add(K[e.code]); } });
     window.addEventListener('keyup', e => keys.delete(K[e.code])); window.addEventListener('blur', () => keys.clear());
     for (const b of document.querySelectorAll('#v3p button')) { b.addEventListener('pointerdown', e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (_) { /* déjà relâché */ } keys.add(b.dataset.m); }); for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(n, () => keys.delete(b.dataset.m)); b.addEventListener('contextmenu', e => e.preventDefault()); }
     const on3 = (id, f) => { q(id).onclick = e => { e.currentTarget.blur(); f(); }; };
@@ -274,7 +319,7 @@ const View3D = (() => {
     if (opened) return; if (!bounds(false)) { toast('Le plan est vide'); return; } cancelDraw(); setTool('select'); sel = null; render(); panel(); closeMenu(); q('#v3').hidden = false; q('#v3x').hidden = false; opened = true; q('#v3d').setAttribute('aria-pressed', true); q('#v3d').textContent = 'Retour au plan';
     try { await init(); if (!opened) return; size(); build(); full = roofOn = false; view('over'); q('#v3x').hidden = true; last = performance.now(); cancelAnimationFrame(raf); raf = requestAnimationFrame(tick); } catch (e) { console.warn(e); close(); toast('Vue 3D impossible sur cet ordinateur (accélération graphique indisponible)'); }
   }
-  function close() { if (!opened) return; opened = false; q('#v3f').hidden = q('#v3g').hidden = true; keys.clear(); cancelAnimationFrame(raf); q('#v3').hidden = true; q('#v3d').setAttribute('aria-pressed', false); q('#v3d').textContent = 'Vue 3D'; render(); }
-  return { open, close, back: () => (mode === 'walk' ? view('over') : close()), orb: () => orb, pt: (...a) => pt(...a), get opened() { return opened; }, get debug() { return { roofG, roofOn, roofTop, LV, upto, wl, furn, doors, show, sun, cam, mode, spots, free, solids: (LV[wl] || {}).solids, C, world, ren, pos: cam && C ? [cam.position.x * 100 + C.x, cam.position.z * 100 + C.y].map(Math.round) : null, y: cam && Math.round(cam.position.y * 100) }; } };
+  function close() { if (!opened) return; opened = false; q('#v3f').hidden = q('#v3g').hidden = q('#v3sn').hidden = q('#v3mp').hidden = true; keys.clear(); cancelAnimationFrame(raf); q('#v3').hidden = true; q('#v3d').setAttribute('aria-pressed', false); q('#v3d').textContent = 'Vue 3D'; render(); }
+  return { open, close, back: () => (mode === 'walk' ? view('over') : close()), orb: () => orb, pt: (...a) => pt(...a), get opened() { return opened; }, get debug() { return { roofG, roofOn, roofTop, LV, upto, wl, furn, doors, show, sun, day, amb, scene, cam, mode, spots, free, solids: (LV[wl] || {}).solids, C, world, ren, pos: cam && C ? [cam.position.x * 100 + C.x, cam.position.z * 100 + C.y].map(Math.round) : null, y: cam && Math.round(cam.position.y * 100) }; } };
 })();
 document.querySelector('#v3d').addEventListener('click', e => { e.currentTarget.blur(); View3D.opened ? View3D.close() : View3D.open(); });

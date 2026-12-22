@@ -70,7 +70,10 @@ with S() as p:
     g.tap('#updno')
     g.tap('#v3d');g.wait_for_selector('#v3x',state='hidden',timeout=60000);g.wait_for_timeout(500);g.screenshot(path=os.environ.get('SHOTS','/tmp')+'/m5.png')
     g.tap('#v3-walk');g.wait_for_timeout(300);ok('flèches de visite au doigt',g.is_visible('#v3p'));g.screenshot(path=os.environ.get('SHOTS','/tmp')+'/m6.png')
-    ev('View3D.back()');g.tap('#v3-roof');g.tap('#v3-g');g.wait_for_timeout(500);g.screenshot(path=os.environ.get('SHOTS','/tmp')+'/m7.png');bx=g.eval_on_selector('#v3g','e=>{const r=e.getBoundingClientRect();return [r.left,r.right,innerWidth]}');ok('menu Toit dans l’écran',bx[0]>=0 and bx[1]<=bx[2],bx);g.tap('#v3-g');g.tap('#v3-walk');g.wait_for_timeout(200)
+    ev('View3D.back()');g.tap('#v3-roof');g.tap('#v3-g');g.wait_for_timeout(500);g.screenshot(path=os.environ.get('SHOTS','/tmp')+'/m7.png');
+    for bt,mn in (('#v3-s','#v3sn'),('#v3-m','#v3mp')):
+        g.tap(bt);g.wait_for_timeout(500);bx=g.eval_on_selector(mn,'e=>{const r=e.getBoundingClientRect();return [r.left,r.right,r.bottom,innerWidth,innerHeight]}');ok('menu '+mn+' dans l’écran',bx[0]>=0 and bx[1]<=bx[3] and bx[2]<=bx[4],bx);g.screenshot(path=os.environ.get('SHOTS','/tmp')+'/'+mn[1:]+'.png');g.tap(bt)
+    g.tap('#v3-g');g.wait_for_timeout(200);bx=g.eval_on_selector('#v3g','e=>{const r=e.getBoundingClientRect();return [r.left,r.right,innerWidth]}');ok('menu Toit dans l’écran',bx[0]>=0 and bx[1]<=bx[2],bx);g.tap('#v3-g');g.tap('#v3-walk');g.wait_for_timeout(200)
     ok('retour : quitte la visite',ev('back()') and ev('View3D.debug.mode')=='over');ok('retour : ferme la 3D',ev('back()') and not ev('View3D.opened'))
     ok('retour à vide : quitter',ev('back()')==False)
     print('erreurs',err);sys.exit(1 if bad or err else 0)

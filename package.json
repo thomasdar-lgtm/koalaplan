@@ -1,7 +1,7 @@
 {
   "name": "koalaplan",
   "productName": "Koalaplan",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "description": "Plans d'architecture 2D vus de dessus",
   "author": "Thomas",
   "main": "main.js",
