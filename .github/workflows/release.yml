@@ -17,6 +17,7 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       new: ${{ steps.v.outputs.new }}
+      apk: ${{ steps.v.outputs.apk }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -29,6 +30,8 @@ jobs:
           grep -q "APP_VERSION = '$V'" src/app.js
           echo "version=$V" >> "$GITHUB_OUTPUT"
           if gh release view "v$V" >/dev/null 2>&1; then echo "new=false" >> "$GITHUB_OUTPUT"; else echo "new=true" >> "$GITHUB_OUTPUT"; fi
+          # l'APK reste a joindre tant que la version publiee n'en a pas
+          if gh release view "v$V" --json assets -q '.assets[].name' 2>/dev/null | grep -qx Koalaplan.apk; then echo "apk=false" >> "$GITHUB_OUTPUT"; else echo "apk=true" >> "$GITHUB_OUTPUT"; fi
       - run: npm ci
       - run: npx electron-builder --win --x64 --publish never
       - name: Installer sur Windows
@@ -69,4 +72,4 @@ jobs:
     needs: build
     uses: ./.github/workflows/android.yml
     with:
-      publish: ${{ needs.build.outputs.new == 'true' && needs.build.outputs.version || '' }}
+      publish: ${{ needs.build.outputs.apk == 'true' && needs.build.outputs.version || '' }}

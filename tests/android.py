@@ -36,7 +36,14 @@ tap('Plus d’actions'); tap('Enregistrer'); tap('Plus d’actions'); tap('Ouvri
 sh('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(2)
 sh('shell', 'am', 'force-stop', 'com.koala.koalaplan'); sh('shell', 'am', 'start', '-n', 'com.koala.koalaplan/.MainActivity'); time.sleep(10)
 ok('plan retrouvé après redémarrage', find('Séjour') is not None); shot('7-relance')
-log = sh('logcat', '-d'); errs = [l for l in log.splitlines() if ('CONSOLE' in l and ('Uncaught' in l or 'Error' in l)) or 'FATAL EXCEPTION' in l]
+log = sh('logcat', '-d'); L = log.splitlines()
+# un plantage de l'appli porte toujours « Process: com.koala.koalaplan » juste après ; ceux de l'outil de test (uiautomator) sont affichés sans compter
+errs = [l for l in L if 'CONSOLE' in l and ('Uncaught' in l or 'Error' in l)]
+for i, l in enumerate(L):
+    if 'FATAL EXCEPTION' in l or 'Fatal signal' in l or 'ANR in' in l:
+        bloc = '\n'.join(L[i:i + 8])
+        if 'com.koala.koalaplan' in bloc: errs.append(bloc)
+        else: print('plantage hors appli :', bloc)
 ok('aucune erreur dans le journal', not errs, '\n'.join(errs[:10]))
 open(f'{out}/logcat.txt', 'w').write('\n'.join(l for l in log.splitlines() if 'koalaplan' in l.lower() or 'chromium' in l.lower() or 'console' in l.lower())[-60000:])
 sys.exit(1 if bad else 0)
