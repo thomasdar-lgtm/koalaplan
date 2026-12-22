@@ -6,7 +6,7 @@ const ok=(n,c,x='')=>{if(!c)bad++;console.log(c?'OK ':'KO ',n,x)};const wait=ms=
 const signUp=(email,password)=>fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=test',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email,password,returnSecureToken:true})}).then(r=>r.json());
 async function device(n){
   const a=await _electron.launch({executablePath:process.argv[2],args:[...process.argv.slice(3),'--no-sandbox','--user-data-dir='+path.join(T,'ud'+n)],timeout:60000});
-  const p=await a.firstWindow();p.setDefaultTimeout(20000);p.on('pageerror',e=>err.push(n+': '+e.message));
+  const p=await a.firstWindow();await p.waitForSelector('#ver:not(:empty)',{state:'attached',timeout:30000});p.setDefaultTimeout(20000);p.on('pageerror',e=>err.push(n+': '+e.message));
   await p.waitForTimeout(600);await p.evaluate("localStorage.setItem('kpEmu','1')");await p.reload();await p.waitForTimeout(1200);
   return {a,p,ev:f=>p.evaluate(f)};
 }

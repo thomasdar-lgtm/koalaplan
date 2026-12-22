@@ -3,7 +3,7 @@ const {_electron}=require('playwright-core');const fs=require('fs'),os=require('
 const T=fs.mkdtempSync(path.join(os.tmpdir(),'kp-')),SHOT=process.env.SHOTS||T;fs.mkdirSync(SHOT,{recursive:true});let bad=0;
 (async()=>{
  const a=await _electron.launch({executablePath:process.argv[2],args:[...process.argv.slice(3),'--no-sandbox','--user-data-dir='+path.join(T,'ud')],timeout:60000});
- const p=await a.firstWindow();p.setDefaultTimeout(4000);const err=[];p.on('pageerror',e=>err.push(e.message));await p.waitForTimeout(800);
+ const p=await a.firstWindow();await p.waitForSelector('#ver:not(:empty)',{state:'attached',timeout:30000});p.setDefaultTimeout(4000);const err=[];p.on('pageerror',e=>err.push(e.message));await p.waitForTimeout(800);
  const ev=f=>p.evaluate(f),ok=(n,c,x='')=>{if(!c)bad++;console.log(c?'OK ':'KO ',n,x)};
  const mv=async(x,y)=>{const q=await ev(`(()=>{const r=svg.getBoundingClientRect();return [r.left+(${x}-view.x)*view.k,r.top+(${y}-view.y)*view.k]})()`);await p.mouse.move(...q,{steps:4});await p.waitForTimeout(40)};
  const cl=async(x,y)=>{await mv(x,y);await p.mouse.down();await p.mouse.up();await p.waitForTimeout(60)};

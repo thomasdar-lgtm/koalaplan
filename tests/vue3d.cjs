@@ -3,7 +3,7 @@ const {_electron}=require('playwright-core');const fs=require('fs'),os=require('
 const T=fs.mkdtempSync(path.join(os.tmpdir(),'kp-')),SHOT=process.env.SHOTS||T;fs.mkdirSync(SHOT,{recursive:true});let bad=0;
 (async()=>{
  const a=await _electron.launch({executablePath:process.argv[2],args:[...process.argv.slice(3),'--no-sandbox','--enable-unsafe-swiftshader','--user-data-dir='+path.join(T,'ud')],timeout:60000});
- const p=await a.firstWindow();p.setDefaultTimeout(30000);const err=[];p.on('pageerror',e=>err.push(e.message));p.on('console',m=>{if((m.type()=='error'||/warn/.test(m.type()))&&!/GL Driver Message/.test(m.text()))err.push(m.text())});await p.waitForTimeout(800);
+ const p=await a.firstWindow();await p.waitForSelector('#ver:not(:empty)',{state:'attached',timeout:30000});p.setDefaultTimeout(30000);const err=[];p.on('pageerror',e=>err.push(e.message));p.on('console',m=>{if((m.type()=='error'||/warn/.test(m.type()))&&!/GL Driver Message/.test(m.text()))err.push(m.text())});await p.waitForTimeout(800);
  const ev=f=>p.evaluate(f),ok=(n,c,x='')=>{if(!c)bad++;console.log(c?'OK ':'KO ',n,x)};
  const open=async()=>{await p.click('#v3d');await p.waitForSelector('#v3x',{state:'hidden',timeout:60000});await p.waitForTimeout(400)};
  // le plan du PDF de Thomas, reconstruit
