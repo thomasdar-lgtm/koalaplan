@@ -200,12 +200,13 @@ function layout() {
   for (const d of doc.dims) obs.push(at((d.a.x + d.b.x) / 2, (d.a.y + d.b.y) / 2, 40, 40));
   const inside = (b, r) => [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]].every(([x, y]) => G.inside({ x, y }, r.poly) && !r.holes.some(h => G.inside({ x, y }, h)));
   g.rooms.forEach(r => {
-    const n = nameOf(r), nm = n && n.name, w = Math.max(textW(m2(r.area), '20px'), nm ? (up ? textW(n.name.toUpperCase(), '600 21px') + n.name.length * 1.5 : textW(n.name, '600 25px')) : 0) + 6, h = nm ? 54 : 24, p = r.label; let best = null;
-    const c0 = cost(at(p.x, p.y, w, h));
-    if (c0) for (let i = -16; i <= 16; i++) for (let j = -16; j <= 16; j++) { // on s'écarte le moins possible du centre
-      const x = p.x + i * 10, y = p.y + j * 10, b = at(x, y, w, h); if ((i || j) && !inside(b, r)) continue; const s = cost(b) + Math.hypot(i, j) * 20; if (!best || s < best.s - 1e-6) best = { x, y, s };
+    const n = nameOf(r), nm = n && n.name, p = r.label, w0 = Math.max(textW(m2(r.area), '20px'), nm ? (up ? textW(n.name.toUpperCase(), '600 21px') + n.name.length * 1.5 : textW(n.name, '600 25px')) : 0) + 6, h0 = nm ? 54 : 24; let best = null;
+    for (const k of [1, .85, .7]) { // pièce trop serrée : le texte rétrécit un peu
+      const w = w0 * k, h = h0 * k, tryAt = (i, j) => { const x = p.x + i * 10, y = p.y + j * 10, b = at(x, y, w, h), c = cost(b), out = inside(b, r) ? 0 : 1; const s = c + out * 400 + Math.hypot(i, j) * 20; if (!best || s < best.s - 1e-6) best = { x, y, k, s, free: !c && !out }; return !c && !out; };
+      best = null; if (!tryAt(0, 0)) for (let i = -16; i <= 16; i++) for (let j = -16; j <= 16; j++) tryAt(i, j); // on s'écarte le moins possible du centre
+      if (best.free) break;
     }
-    const q = best || p; lay.names.push({ x: q.x, y: q.y }); obs.push(at(q.x, q.y, w, h));
+    lay.names.push(best); obs.push(at(best.x, best.y, w0 * best.k, h0 * best.k));
   });
   g.rooms.forEach(r => {
     const R = roomIsRect(r) && rectSides(r);
@@ -243,7 +244,7 @@ function planSVG(o) {
   }
   for (const d of doc.dims) s += `<g data-k="dims" data-id="${d.id}"><line x1="${d.a.x}" y1="${d.a.y}" x2="${d.b.x}" y2="${d.b.y}" stroke="transparent" stroke-width="16"/>${dimLine(d.a, d.b, 0)}</g>`;
   g.rooms.forEach((r, i) => {
-    const n = nameOf(r), p = lay.names[i]; s += '<g pointer-events="none">';
+    const n = nameOf(r), p = lay.names[i], q = p.k === 1 ? '' : ` transform="translate(${n1(p.x)} ${n1(p.y)}) scale(${p.k}) translate(${n1(-p.x)} ${n1(-p.y)})"`; s += `<g pointer-events="none"${q}>`;
     if (n && n.name) s += label(p.x, p.y - 13, 0, esc(n.name), 'tn');
     s += label(p.x, p.y + (n && n.name ? 14 : 0), 0, m2(r.area), 'ta') + '</g>';
   });
