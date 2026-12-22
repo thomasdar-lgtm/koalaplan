@@ -80,24 +80,24 @@ gl_FragColor=vec4(c,1.);
 
   const aoMat = new T.MeshBasicMaterial({ color: '#2b2117', transparent: true, vertexColors: true, depthWrite: false, side: T.DoubleSide });
   // peau des murs (couleur par pièce), plinthes et ombres douces d'un niveau
-  function dress(p, { H, top, walk, F, facade, plinth, low }) {
+  function dress(p, { H, top, walk, F, facade, plinth, low, gi }) {
     const by = new Map(), base = [], ao = [], ac = [], dark = (Q, A) => { const [a, b, c, d] = Q, [i, j, k, l] = A; ao.push(...a, ...b, ...c, ...a, ...c, ...d); for (const x of [i, j, k, i, k, l]) ac.push(1, 1, 1, x); };
     for (const f of F) {
       const w = f.room ? Murs.clean((nameOf(f.room) || {}).mur) : facade, P = panels(f, top); f.mur = w;
-      if (w) { const k = w.m + (w.c || ''), o = by.get(k) || by.set(k, { w, v: [], u: [] }).get(k), off = f.a.x * f.d.x + f.a.y * f.d.y; for (let [a, b, c, d] of P) { if (a < .1 && !f.in0) a -= .4; if (b > f.l - .1 && !f.in1) b += .4; if (!f.room && c < .1) c = -low; tris(o.v, V(f, a, c, .4), V(f, b, c, .4), V(f, b, d, .4), V(f, a, d, .4)); const x = off + a, y = off + b; o.u.push(x, c, y, c, y, d, x, c, y, d, x, d); } }
+      const lm = gi && gi(f, P); if (w || lm) { const k = w ? w.m + (w.c || '') : 'nu', o = by.get(k) || by.set(k, { w, v: [], u: [], l: [] }).get(k), off = f.a.x * f.d.x + f.a.y * f.d.y; for (let [a, b, c, d] of P) { if (a < .1 && !f.in0) a -= .4; if (b > f.l - .1 && !f.in1) b += .4; if (!f.room && c < .1) c = -low; tris(o.v, V(f, a, c, .4), V(f, b, c, .4), V(f, b, d, .4), V(f, a, d, .4)); const x = off + a, y = off + b; o.u.push(x, c, y, c, y, d, x, c, y, d, x, d); for (const [s, h] of [[a, c], [b, c], [b, d], [a, c], [b, d], [a, d]]) if (lm) { const t = lm(s, h); o.l.push(t[0], t[1], 0, 2); } else o.l.push(0, 0, 0, 1); } }
       if (f.room && plinth(f.room)) for (const [a, b, c, d] of P) if (c < .1 && d > 9) { tris(base, V(f, a, 0, 1.3), V(f, b, 0, 1.3), V(f, b, 8, 1.3), V(f, a, 8, 1.3)); tris(base, V(f, a, 8, 1.3), V(f, b, 8, 1.3), V(f, b, 8, 0), V(f, a, 8, 0)); }
       if (!f.room) { if (!low) for (const [a, b, c, d] of P) if (c < .1) dark([V(f, a, 0, .8), V(f, b, 0, .8), V(f, b, Math.min(45, d), .8), V(f, a, Math.min(45, d), .8)], [.2, .2, 0, 0]); continue; }
       const z = Math.min(34, top);
       for (const [a, b, c, d] of P) { if (c < .1) dark([V(f, a, 0, .8), V(f, b, 0, .8), V(f, b, Math.min(z, d), .8), V(f, a, Math.min(z, d), .8)], [.2, .2, 0, 0]); if (walk && d > H - 1) { const e = Math.max(c, H - 38); dark([V(f, a, H, .8), V(f, b, H, .8), V(f, b, e, .8), V(f, a, e, .8)], [.2, .2, 0, 0]); } }
       if (!f.stub) { const s0 = f.ops.length ? f.ops[0][0] : f.l, s1 = f.ops.length ? f.l - f.ops[f.ops.length - 1][1] : f.l, e0 = Math.min(30, s0, f.l / 2), e1 = Math.min(30, s1, f.l / 2); const cap = s => f.lows.reduce((t, [p, q, h]) => (s > p && s < q ? Math.min(t, h) : t), top), c0 = cap(1), c1 = cap(f.l - 1); if (f.in0 && e0 > 2) dark([V(f, 0, 0, .9), V(f, 0, c0, .9), V(f, e0, c0, .9), V(f, e0, 0, .9)], [.17, .17, 0, 0]); if (f.in1 && e1 > 2) dark([V(f, f.l, 0, .9), V(f, f.l, c1, .9), V(f, f.l - e1, c1, .9), V(f, f.l - e1, 0, .9)], [.17, .17, 0, 0]); }
     }
-    for (const { w, v, u } of by.values()) { const o = mesh(p, v, wallMat(w), u); o.receiveShadow = true; o.name = 'peau'; }
+    for (const { w, v, u, l } of by.values()) { const o = mesh(p, v, w ? wallMat(w) : mod.mat.mur, u); if (gi) o.geometry.setAttribute('gi', new T.Float32BufferAttribute(l, 4)); o.receiveShadow = true; o.name = 'peau'; }
     if (base.length) { const o = mesh(p, base, mod.mat.porte); o.receiveShadow = true; o.name = 'plinthe'; }
     // anneau sombre au sol (et au plafond) le long des murs
     const ring = (P, h, k, W) => { const n = P.length, D = P.map((a, i) => G.dirOf(a, P[(i + 1) % n])), I = P.map((a, i) => { const c = D[(i + n - 1) % n], d = D[i], z = Math.max(.35, 1 + G.dot(c, d)); return { x: a.x + (-c.y - d.y) / z * W, y: a.y + (c.x + d.x) / z * W }; }); P.forEach((a, i) => { const j = (i + 1) % n, b = P[j]; dark([[a.x, h, a.y], [b.x, h, b.y], [I[j].x, h, I[j].y], [I[i].x, h, I[i].y]], [k, k, 0, 0]); }); };
     for (const r of new Set(F.filter(f => f.room).map(f => f.room))) for (const P of [r.poly, ...r.holes]) { ring(P, .9, .26, 32); if (walk) ring(P, H - .6, .17, 34); }
     if (!low) for (const P of new Set(F.filter(f => !f.room && f.out).map(f => f.out))) ring(P, .15, .34, 55);
-    if (ao.length) { const o = mesh(p, ao, aoMat, null, ac, ao.map((_, i) => (i % 3 === 1 ? 1 : 0))); o.renderOrder = 2; o.name = 'ombre'; o.userData.soft = true; }
+    if (ao.length) { const o = mesh(p, ao, aoMat, null, ac, ao.map((_, i) => (i % 3 === 1 ? 1 : 0))); o.renderOrder = 2; o.name = 'ombre'; o.userData.soft = o.userData.edge = true; }
   }
 
   /* ----- Ombre douce sous les meubles ----- */

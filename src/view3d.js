@@ -3,18 +3,18 @@
 const View3D = (() => {
   const CUT = 130, EYE = 162, q = s => document.querySelector(s);
   let T, mod, ren, scene, cam, orb, hemi, sun, world = null, opened = false, mode = 'over', full = false, roofOn = false, H = 250, yaw = 0, pitch = 0, look = null, dirty = true, last = 0, raf = 0, C = null, R = 1, solids = [], blocks = [], labels = [], spots = [], outline = [], ceil = null, shell = null, floors = {}, hull = [];
-  let amb = null, pmrem = null, envT = null; const day = { s: 'ete', h: 15 }; // ambiance : saison et heure, gardées sur l'appareil
+  let lu = null, room3 = -1, bakeT = 0, eyeK = null, busyP = -1; let amb = null, pmrem = null, envT = null; const day = { s: 'ete', h: 15, q: 'belle', b: 100 }; // ambiance : saison et heure, gardées sur l'appareil
   const keys = new Set(), tmp = []; let furn = [], doors = [];
   // affichage choisi par l'utilisateur, gardé d'une ouverture à l'autre
   const show = { cats: {}, labels: true, doors: true, ceil: true, shadow: true };
   try { const s = JSON.parse(localStorage.getItem('kp3d') || '{}'); for (const k of ['labels', 'doors', 'ceil', 'shadow']) if (typeof s[k] === 'boolean') show[k] = s[k]; if (s.cats) for (const k in s.cats) show.cats[k] = !!s.cats[k]; } catch (e) { /* préférences illisibles : valeurs par défaut */ }
-  try { const d = JSON.parse(localStorage.getItem('kp3s') || '{}'); if (['ete', 'automne', 'hiver', 'printemps'].includes(d.s)) day.s = d.s; if (d.h >= 5 && d.h <= 22) day.h = d.h; } catch (e) { /* réglage par défaut */ }
+  try { const d = JSON.parse(localStorage.getItem('kp3s') || '{}'); if (['ete', 'automne', 'hiver', 'printemps'].includes(d.s)) day.s = d.s; if (d.h >= 5 && d.h <= 22) day.h = d.h; if (['simple', 'belle', 'superbe'].includes(d.q)) day.q = d.q; if (d.b >= 50 && d.b <= 170) day.b = d.b; } catch (e) { /* réglage par défaut */ }
   const catOn = c => show.cats[c] !== false;
   function apply() {
     if (!world) return; for (const o of furn) o.visible = catOn(o.userData.cat); for (const e of doors) e.visible = show.doors;
     const w = mode === 'walk'; q('#v3l').classList.toggle('off', !show.labels || roofOn);
     for (const L of LV) { L.ceil.visible = w && L.i === wl && show.ceil; L.g.visible = (w && show.ceil) || L.i <= top3(); } // en visite, la maison entière existe autour de soi
-    if (roofG) roofG.visible = w ? show.ceil : roofOn; lighting(); sun.castShadow = show.shadow; world.traverse(o => { if (o.userData.soft) o.visible = show.shadow; }); ren.shadowMap.needsUpdate = true; dirty = true;
+    if (roofG) roofG.visible = w ? show.ceil : roofOn; lighting(); sun.castShadow = show.shadow; world.traverse(o => { if (o.userData.soft) o.visible = show.shadow && !(o.userData.edge && lit()); }); relight(); ren.shadowMap.needsUpdate = true; dirty = true;
     try { localStorage.setItem('kp3d', JSON.stringify(show)); } catch (e) { /* sans stockage, le choix vaut pour cette fois */ }
   }
   function filters() {
@@ -26,11 +26,11 @@ const View3D = (() => {
   const pt = (x, y, h = 0) => new T.Vector3((x - C.x) / 100, h / 100, (y - C.y) / 100);
 
   async function init() {
-    if (!window.THREE) await loadScript('three.js'); if (!window.Models3D) await loadScript('models3d.js'); if (!window.Ambiance) await loadScript('ambiance.js');
+    if (!window.THREE) await loadScript('three.js'); if (!window.Models3D) await loadScript('models3d.js'); if (!window.Ambiance) await loadScript('ambiance.js'); if (!self.BakeCore) await loadScript('bake.js'); if (!window.Lumiere) await loadScript('lumiere.js');
     T = window.THREE; if (ren) return;
     ren = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    mod = window.Models3D(T); ren.setPixelRatio(Math.min(devicePixelRatio, 2)); ren.shadowMap.enabled = true; ren.shadowMap.type = T.PCFShadowMap; ren.toneMapping = T.NeutralToneMapping; ren.toneMappingExposure = 1.04; amb = window.Ambiance(T, mod); ren.shadowMap.autoUpdate = false; q('#v3s').prepend(ren.domElement);
-    scene = new T.Scene(); scene.background = new T.Color('#dfe7f1'); hemi = new T.HemisphereLight('#ffffff', '#e2ddd5', 1.9); scene.add(hemi);
+    mod = window.Models3D(T); ren.setPixelRatio(Math.min(devicePixelRatio, 2)); ren.shadowMap.enabled = true; ren.shadowMap.type = T.PCFShadowMap; ren.toneMapping = T.NeutralToneMapping; ren.toneMappingExposure = 1.04; amb = window.Ambiance(T, mod); lu = window.Lumiere(T, mod, ren, (scene = new T.Scene()), amb); ren.shadowMap.autoUpdate = false; q('#v3s').prepend(ren.domElement);
+    scene.background = new T.Color('#dfe7f1'); hemi = new T.HemisphereLight('#ffffff', '#e2ddd5', 1.9); scene.add(hemi);
     sun = new T.DirectionalLight('#fff1d8', 2.3); sun.castShadow = true; const big = ren.capabilities.maxTextureSize >= 8192 && !document.body.classList.contains('touch') ? 4096 : 2048; sun.shadow.mapSize.set(big, big); sun.shadow.radius = 2.2; sun.shadow.bias = -.0006; sun.shadow.normalBias = .02; scene.add(sun, sun.target, amb.sky);
     for (const [c, i, p] of [['#dfe9ff', .7, [6, 5, -3]], ['#f7f5f1', .5, [-2, 3, -8]]]) { const l = new T.DirectionalLight(c, i); l.position.set(...p); l.userData.i = i; fills.push(l); scene.add(l); }
     cam = new T.PerspectiveCamera(35, 1, .05, 400); orb = new T.OrbitControls(cam, ren.domElement); Object.assign(orb, { maxPolarAngle: 1.5, minDistance: 1.5, enableDamping: !matchMedia('(prefers-reduced-motion:reduce)').matches, screenSpacePanning: false }); orb.addEventListener('change', () => { dirty = true; });
@@ -38,6 +38,31 @@ const View3D = (() => {
   }
   const tints = {}, tinted = (k, c) => tints[k + c] || (tints[k + c] = Object.assign(mod.mat[k].clone(), { color: new T.Color(c) }));
   const fills = [], wantSky = () => mode === 'walk' || roofOn;
+  /* ---------- Belle lumière de la visite ---------- */
+  const lit = () => mode === 'walk' && day.q !== 'simple' && show.ceil, SUNK = 2.2;
+  function chip(p) { const c = q('#v3k'); busyP = p; c.hidden = p < 0; if (p >= 0) c.textContent = `Calcul de la lumière ${Math.round(p * 100)} %`; }
+  const lightKey = K => [K.L.i, day.q, day.s, day.h, JSON.stringify(show.cats), show.doors, JSON.stringify({ ...doc, cur: 0 })].join('|');
+  // relance le calcul si quelque chose a changé ; le niveau visité d'abord
+  function relight(wait = 220) {
+    clearTimeout(bakeT); if (!lu) return; if (!lit() || !lu.plan || !lu.plan.levels.length) { lu.stop(); lu.U.gOn.value = 0; lu.U.gRef.value = 0; chip(-1); return; }
+    const todo = lu.plan.levels.filter(K => K.key !== lightKey(K)).sort((a, b) => (b.L.i === wl) - (a.L.i === wl)); if (!todo.length) { chip(-1); return; }
+    lu.stop(); if (todo.some(K => K.L.i === wl)) chip(0); bakeT = setTimeout(() => bake(todo[0]), wait);
+  }
+  function bake(K) {
+    if (!opened || !lit()) return; const S = amb.sunAt(doc.nord || 0, day.s, day.h), A = amb.light(S.alt), P = sun.intensity * SUNK, key = lightKey(K), g = { pelouse: [.2, .24, .13], gravier: [.42, .41, .38], sable: [.46, .4, .28] }[doc.site] || [.36, .38, .41], k = A.hemi * (.45 + .55 * A.k), c = (v, m) => [v.r * m, v.g * m, v.b * m];
+    const I = withLevel(K.L.i, () => { H = K.L.H; return lu.input(K, { d: S.dir.toArray(), e: c(A.sun, show.shadow ? P : 0) }, { top: c(A.top, k * 1.5).map((v, i) => v * .5 + k * .45 * [.95, 1, 1.08][i]), hor: c(A.hor, k * 1.25), gnd: g.map(v => v * k * 1.3) }, doc.openings.filter(wallOf).map(o => { const X = openingXf(o), h0 = sillOf(o); return { x: X.x, y: X.y, d: X.d, t: wallOf(o).t, w: o.w, h0, h1: Math.min(H - 5, wallH(wallOf(o)), h0 + high(o)) }; }).filter(o => o.h1 - o.h0 > 10)); });
+    lu.start(K, key, I, p => { if (K.L.i === wl) chip(p); }, () => { K.key = key; if (K.L.i === wl) { eyeK = null; room3 = -2; if (!lu.U.gOn.value) lu.U.gOn.value = .02; } dirty = true; relight(0); });
+  }
+  // exposition de la pièce où l'on se trouve, comme un œil qui s'habitue ; rend vrai tant que l'image change
+  function eye(dt) {
+    const U = lu.U; if (!lit() || !lu.plan || !(U.gOn.value > 0)) return false; const K = lu.plan.levels.find(k => k.L.i === wl); if (!K || !K.eye) return false; let move = false; if (U.gOn.value < 1) { U.gOn.value = Math.min(1, U.gOn.value + dt * 2.5); move = true; }
+    const p = { x: cam.position.x * 100 + C.x, y: cam.position.z * 100 + C.y }, i = K.R.findIndex(o => G.inside(p, o.r.poly) && !o.r.holes.some(h => G.inside(p, h))), mid = K.eye.filter(Boolean).sort((a, b) => a[1] - b[1]), k = i >= 0 && K.eye[i] ? K.eye[i] : i < 0 && !K.R.some(o => G.edgeDist(p, o.r.poly) < 60) ? (mid[0] || [1, 1, 1]).map(v => v * .75) : eyeK, t = (k || mid[mid.length >> 1] || [1, 1, 1]); eyeK = t; const w = t.map(v => v * day.b / 100), v = U.gK.value, f = eye.jump || !v.lengthSq() ? 1 : 1 - Math.exp(-dt * 3.2); eye.jump = false;
+    const d = Math.hypot(v.x - w[0], v.y - w[1], v.z - w[2]); if (d > .004 * w[1]) { v.lerp(new T.Vector3(...w), f); move = true; } U.gSun.value = show.shadow ? Math.min(SUNK, 11 / (sun.intensity * v.y)) : 0;
+    if (day.q === 'superbe') { if (i !== room3 && U.gOn.value >= 1 && (i < 0 || d <= .05 * w[1])) { room3 = i; lu.reflect(K, i, K.L.z, pt, c => amb.sky.position.copy(c)); move = true; } } else U.gRef.value = 0; return move;
+  }
+  // sols : relief des joints et brillance, plus marqués quand la belle lumière est active
+  function floorLook() { const on = day.q !== 'simple'; for (const L of LV) L.floors.forEach((o, i) => { const k = L.kinds[i], m = o.material; m.bumpMap = on ? floors[k] : null; m.bumpScale = { parquet: 1.1, carrelage: 1.3, pierre: 1.1, beton: .5 }[k]; m.roughness = on ? { parquet: .42, carrelage: .2, pierre: .5, beton: .55 }[k] : k === 'parquet' ? .6 : .4; m.needsUpdate = true; }); }
+  function setQuality(v) { const was = day.q; day.q = v; ren.setPixelRatio(Math.min(devicePixelRatio, v === 'superbe' ? 1.6 : 2)); if (v !== 'superbe') lu.free(); lu.U.gRef.value = 0; room3 = -2; floorLook(); size(); if (was !== v && mode === 'walk') buildWalls(); else apply(); }
   // soleil, ciel et reflets selon l'orientation du plan, la saison et l'heure
   function lighting() {
     const [a, b] = amb.hours(day.s); day.h = Math.max(a, Math.min(b, day.h)); const S = amb.sunAt(doc.nord || 0, day.s, day.h), L = amb.light(S.alt), w = mode === 'walk', z = LV.length ? LV[LV.length - 1].z + LV[LV.length - 1].H : 250, K = R * 2.2 + z / 100, D = R * 1.15 + z / 200;
@@ -49,7 +74,7 @@ const View3D = (() => {
   }
   function sunUI() {
     const n = doc.nord || 0, [a, b] = amb.hours(day.s), hh = h => Math.floor(h) + ' h ' + (h % 1 ? '30' : '00'), rng = (k, t, lo, hi, st, v, o) => `<label>${t}<span><input type="range" data-s="${k}" min="${lo}" max="${hi}" step="${st}" value="${v}"><output>${o}</output></span></label>`;
-    q('#v3sn').innerHTML = `<label>Saison<select data-s="s">${Object.entries(amb.SEASON).map(([k, v]) => `<option value="${k}"${k === day.s ? ' selected' : ''}>${v[0]}</option>`).join('')}</select></label>${rng('h', 'Heure', a, b, .5, day.h, hh(day.h))}${rng('nord', 'Nord du plan', 0, 355, 5, n, n + '°')}<p>Le nord : 0° vers le haut du plan, 90° vers la droite, 180° vers le bas. Il est enregistré avec le plan. La boussole le montre dans la vue.</p><p>Heure légale, à une demi-heure près, pour le sud-ouest de la France.</p>`;
+    q('#v3sn').innerHTML = `<label>Qualité<select data-s="q">${[['simple', 'Rapide'], ['belle', 'Belle'], ['superbe', 'Superbe']].map(([k, t]) => `<option value="${k}"${k === day.q ? ' selected' : ''}>${t}</option>`).join('')}</select></label>${day.q === 'simple' ? '' : rng('b', 'Luminosité', 50, 170, 5, day.b, day.b + ' %')}<p class="qn">${{ simple: 'Lumière simplifiée, pour les appareils lents.', belle: 'Pendant la visite, la lumière du jour est calculée pièce par pièce.', superbe: 'Calcul plus fin, reflets des pièces, image qui s’affine quand on ne bouge plus. Demande un bon appareil.' }[day.q]}</p><label>Saison<select data-s="s">${Object.entries(amb.SEASON).map(([k, v]) => `<option value="${k}"${k === day.s ? ' selected' : ''}>${v[0]}</option>`).join('')}</select></label>${rng('h', 'Heure', a, b, .5, day.h, hh(day.h))}${rng('nord', 'Nord du plan', 0, 355, 5, n, n + '°')}<p>Le nord : 0° vers le haut du plan, 90° vers la droite, 180° vers le bas. Il est enregistré avec le plan. La boussole le montre dans la vue.</p><p>Heure légale, à une demi-heure près, pour le sud-ouest de la France.</p>`;
   }
   /* ---------- Murs : choix de la pièce ou de la façade ---------- */
   let wallSel = '';
@@ -109,7 +134,7 @@ const View3D = (() => {
     LV = []; let z = 0; for (let i = 0; i < n; i++) { const L = withLevel(i, () => buildLevel(i, z, i ? LV[i - 1].stairs : [])); LV.push(L); z += L.H + SLAB; }
     hull = LV.flatMap(L => L.hull); if (!hull.length) hull = [{ x: bb.x, y: bb.y }, { x: bb.x + bb.w, y: bb.y + bb.h }];
     upto = wl = doc.lv ? Math.min(doc.cur, n - 1) : 0;
-    sun.target.position.set(0, z / 200, 0); sun.target.updateMatrixWorld(); lighting.key = null; orb.maxDistance = R * 9;
+    sun.target.position.set(0, z / 200, 0); sun.target.updateMatrixWorld(); lighting.key = null; room3 = -2; floorLook(); orb.maxDistance = R * 9;
   }
   /* ---------- Terrain et toit ---------- */
   const GCOL = { pelouse: ['#6b8f55', 'herbe'], gravier: ['#cfcac0', 'grain'], sable: ['#e3d2ac', 'grain'] };
@@ -163,11 +188,11 @@ const View3D = (() => {
     });
   }
   function buildLevel(i, z, holes) {
-    const g = geo(), { mat, F } = mod, L = { i, z, H: doc.H || 250, name: levels()[i].name, g: new T.Group(), ceil: new T.Group(), shell: null, solids: [], blocks: [], stairs: [], rooms: [], hull: [] };
+    const g = geo(), { mat, F } = mod, L = { i, z, H: doc.H || 250, name: levels()[i].name, g: new T.Group(), ceil: new T.Group(), shell: null, solids: [], blocks: [], stairs: [], rooms: [], hull: [], floors: [], kinds: [], below: holes };
     L.cov = roofParts();
     L.outs = g.outlines; L.g.position.y = z; world.add(L.g); L.g.add(L.ceil); H = L.H;
     const inside = P => c => c.every(p => G.inside(p, P));
-    for (const r of g.rooms) { const n = nameOf(r), k = floorOf(r), m = mod.M(n && n.tint !== '#ffffff' ? n.tint : '#ffffff', { map: floors[k], roughness: k === 'parquet' ? .6 : .4 }); flat(L.g, toShape(r.poly, [...r.holes, ...holes.filter(inside(r.poly))]), m, .5); }
+    for (const r of g.rooms) { const n = nameOf(r), k = floorOf(r), m = mod.M(n && n.tint !== '#ffffff' ? n.tint : '#ffffff', { map: floors[k], roughness: k === 'parquet' ? .6 : .4 }); L.kinds.push(k); L.floors.push(flat(L.g, toShape(r.poly, [...r.holes, ...holes.filter(inside(r.poly))]), m, .5)); }
     for (const o of g.outlines) {
       const hs = holes.filter(inside(o)); flat(L.g, toShape(o, hs), mat.bois, .2);
       if (i) { const sl = new T.Mesh(new T.ExtrudeGeometry(toShape(o, hs), { depth: SLAB, bevelEnabled: false }), mat.mur); sl.rotation.x = -Math.PI / 2; sl.position.y = -SLAB; sl.castShadow = sl.receiveShadow = true; L.g.add(sl); }
@@ -187,10 +212,10 @@ const View3D = (() => {
   const openingsOf = w => doc.openings.filter(o => o.wall === w.id).sort((a, b) => a.pos - b.pos);
   function wallSolids(w, out) { const B = body(w), d = G.dirOf(B.a, B.b), l = G.len(w), at = s => ({ x: B.a.x + d.x * s, y: B.a.y + d.y * s }); let s = 0; for (const o of openingsOf(w)) { if (o.kind === 'fenetre') continue; const m = o.pos - o.w / 2; if (o.kind !== 'baie') { if (m > s) out.push([at(s), at(m), w.t / 2, wallH(w)]); s = o.pos + o.w / 2; } } if (l > s) out.push([at(s), at(l), w.t / 2, wallH(w)]); }
   function buildWalls() {
-    doors = [];
+    doors = []; if (lit()) { lu.stop(); lu.begin(day.q); lu.U.gOn.value = 0; }
     for (const L of LV) withLevel(L.i, () => levelWalls(L));
     if (!roofG) buildRoof();
-    places(LV[top3()]); apply();
+    world.traverse(o => { if (o.isMesh) lu.patch(o); }); places(LV[top3()]); apply();
   }
   function levelWalls(L) {
     H = L.H; const top = mode !== 'walk' && !full && L.i === upto ? Math.min(CUT, H) : H, { mat, box, cyl } = mod, g = geo(); if (L.shell) { L.g.remove(L.shell); dispose(L.shell); } const shell = L.shell = new T.Group(); L.g.add(shell);
@@ -214,7 +239,7 @@ const View3D = (() => {
     }
     for (const Q of g.fills) { const z = Math.max(...Q.ws.map(wallH)); prism(shell, Q, 0, Math.min(z, top), mat.mur, z >= top ? cap : mat.mur); }
     shell.traverse(m => { if (m.material === mat.verre) m.castShadow = false; }); // le soleil passe par les vitres
-    const kinds = new Map(g.rooms.map(r => [r, floorOf(r)])); amb.dress(shell, { H, top, walk: mode === 'walk' && show.ceil, low: L.i ? SLAB : 0, F: amb.faces(H, high, sillOf), facade: Murs.clean(doc.facade), plinth: r => kinds.get(r) !== 'beton' });
+    const gi = lit() ? lu.level(L, g.rooms, g.rooms.map(r => { const c = L.cov.find(c => G.inside(r.label, c.P)); return !c || (c.k && doc.roofs[c.k - 1].type === 'aucun') ? 0 : c.top; }), L.below, L.stairs) : null; const kinds = new Map(g.rooms.map(r => [r, floorOf(r)])); amb.dress(shell, { gi, H, top, walk: mode === 'walk' && show.ceil, low: L.i ? SLAB : 0, F: amb.faces(H, high, sillOf), facade: Murs.clean(doc.facade), plinth: r => kinds.get(r) !== 'beton' });
   }
   /* ---------- Pièces : étiquettes et point de départ de la visite ---------- */
   const inItem = (p, i, m) => { const a = -i.rot * Math.PI / 180, x = p.x - i.x, y = p.y - i.y; return Math.abs(x * Math.cos(a) - y * Math.sin(a)) < i.w / 2 + m && Math.abs(x * Math.sin(a) + y * Math.cos(a)) < i.h / 2 + m; };
@@ -263,7 +288,7 @@ const View3D = (() => {
   }
   function view(m) { mode = m; keys.clear(); orb.enabled = true; buildWalls(); ui(); frame(m === 'top' ? new T.Vector3(0, 1, .001) : roofOn ? new T.Vector3(-.62, .7, 1) : new T.Vector3(-.3, 1, .62)); }
   function walk(go, li = wl) {
-    const was = mode, chg = li !== wl; wl = li; mode = 'walk'; keys.clear(); orb.enabled = false; if (was !== 'walk' || chg) buildWalls(); const [x, y, lx, ly] = go, rm = LV[wl].rooms.find(r => G.inside({ x, y }, r.poly)); cam.fov = rm && rm.area < 40000 ? 82 : 66; cam.updateProjectionMatrix(); cam.position.copy(pt(x, y, LV[wl].z + EYE)); yaw = Math.atan2(-(lx - x), -(ly - y)); pitch = rm && rm.area < 40000 ? -.5 : -.2; ui(); dirty = true;
+    const was = mode, chg = li !== wl; wl = li; mode = 'walk'; keys.clear(); orb.enabled = false; if (was !== 'walk' || chg) buildWalls(); const [x, y, lx, ly] = go, rm = LV[wl].rooms.find(r => G.inside({ x, y }, r.poly)); cam.fov = rm && rm.area < 40000 ? 82 : 66; cam.updateProjectionMatrix(); cam.position.copy(pt(x, y, LV[wl].z + EYE)); eye.jump = true; yaw = Math.atan2(-(lx - x), -(ly - y)); pitch = rm && rm.area < 40000 ? -.5 : -.2; ui(); dirty = true;
   }
   const defaultSpot = (li = wl) => { const r = (LV[li] || LV[0]).rooms.slice().sort((a, b) => b.area - a.area)[0]; return r ? r.go : [C.x, C.y + R * 60, C.x, C.y]; };
   function free(x, y, L = LV[wl]) { const p = { x, y }; return (!L.i || L.outs.some(o => G.inside(p, o))) && !L.solids.some(([a, b, h]) => G.project(p, a, b).d < h + 18) && !L.blocks.some(i => catOn(FU.all[i.type].cat) && inItem(p, i, 14)); }
@@ -275,12 +300,18 @@ const View3D = (() => {
     const n = (doc.nord || 0) * Math.PI / 180, v = new T.Vector3(); cam.getWorldDirection(v); if (Math.hypot(v.x, v.z) < .02) v.setFromMatrixColumn(cam.matrixWorld, 1); q('#v3c g').setAttribute('transform', `rotate(${((n - Math.atan2(v.x, -v.z)) * 180 / Math.PI).toFixed(1)})`);
   }
   function size() { const s = q('#v3s'), w = s.clientWidth, h = s.clientHeight; if (!w || !h) return; ren.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); dirty = true; }
+  let more = false; const sunBase = { v: null };
+  // une image ; en qualité superbe, les suivantes s'ajoutent à la première tant que rien ne bouge
+  function paint(moved) {
+    if (day.q !== 'superbe') { more = false; ren.render(scene, cam); return; } const p0 = sun.position.clone(), d = p0.clone().sub(sun.target.position), l = d.length(), X = new T.Vector3(0, 1, 0).cross(d).normalize(), Y = d.clone().normalize().cross(X);
+    more = lu.draw(cam, moved, (x, y) => { sun.position.copy(p0).addScaledVector(X, x * l * .011).addScaledVector(Y, y * l * .011); sun.updateMatrixWorld(); if (show.shadow) ren.shadowMap.needsUpdate = true; }); sun.position.copy(p0); sun.updateMatrixWorld(); if (!more && show.shadow) ren.shadowMap.needsUpdate = true;
+  }
   function tick(t) {
-    if (!opened) return; raf = requestAnimationFrame(tick); const dt = Math.min(.1, (t - last) / 1000); last = t; step(dt); if (mode === 'walk') cam.rotation.set(pitch, yaw, 0, 'YXZ'); else orb.update(); if (!dirty) return; dirty = false; amb.sky.position.copy(cam.position); ren.render(scene, cam); compass();
+    if (!opened) return; raf = requestAnimationFrame(tick); const dt = Math.min(.1, (t - last) / 1000); last = t; step(dt); if (mode === 'walk') cam.rotation.set(pitch, yaw, 0, 'YXZ'); else orb.update(); if (eye(dt)) dirty = true; if (!dirty) { if (more) paint(false); return; } dirty = false; amb.sky.position.copy(cam.position); paint(true); compass();
     if (mode !== 'walk') { const s = q('#v3s'), v = new T.Vector3(); for (const { b, p } of labels) { v.copy(p).project(cam); b.hidden = v.z > 1; b.style.transform = `translate(${((v.x + 1) / 2 * s.clientWidth).toFixed(1)}px,${((1 - v.y) / 2 * s.clientHeight).toFixed(1)}px) translate(-50%,-50%)`; } }
   }
   async function shot() {
-    amb.sky.position.copy(cam.position); ren.render(scene, cam); const bl = await new Promise(r => ren.domElement.toBlob(r, 'image/png')); const x = await native.exportPng({ name: doc.name + ' 3D', bytes: new Uint8Array(await bl.arrayBuffer()) }); if (x && x.error) toast('Export impossible : ' + x.error); else if (x) toast(x.msg || 'Image 3D exportée');
+    amb.sky.position.copy(cam.position); paint(true); while (more) paint(false); const bl = await new Promise(r => ren.domElement.toBlob(r, 'image/png')); const x = await native.exportPng({ name: doc.name + ' 3D', bytes: new Uint8Array(await bl.arrayBuffer()) }); if (x && x.error) toast('Export impossible : ' + x.error); else if (x) toast(x.msg || 'Image 3D exportée');
   }
   function roofUI() {
     const RF = roofList(); roofSel = Math.min(roofSel, RF.length - 1); const r = RF[roofSel], sel1 = (k, t, O, v) => `<label>${t}<select data-g="${k}">${Object.entries(O).map(([a, b]) => `<option value="${a}"${a === v ? ' selected' : ''}>${b}</option>`).join('')}</select></label>`, rng = (k, t, a, b, s, u) => `<label>${t}<span><input type="range" data-g="${k}" min="${a}" max="${b}" step="${s}" value="${r[k]}"><output data-u="${u}">${r[k]}${u}</output></span></label>`, pans = r.type !== 'aucun' && r.type !== 'plat';
@@ -297,8 +328,8 @@ const View3D = (() => {
       B.onclick = () => { const was = P.hidden; closePop(); closeRoof(); for (const k in pops) pops[k].shut(); if (was) { ui2(); P.hidden = false; B.setAttribute('aria-expanded', true); inView(P); } };
     }
     q('#v3c').onclick = () => q('#v3-s').click();
-    const sunIn = (e, end) => { const k = e.target.dataset.s; if (!k) return; if (k === 's') day.s = e.target.value; else if (k === 'h') day.h = +e.target.value; else { const v = +e.target.value % 360; if (v) doc.nord = v; else delete doc.nord; } const o = e.target.parentNode.querySelector('output'); if (o) o.textContent = k === 'h' ? Math.floor(day.h) + ' h ' + (day.h % 1 ? '30' : '00') : e.target.value + '°'; const kk = lighting.key; if (!end) lighting.key = day.s + day.h + (doc.nord || 0); lighting(); if (!end) lighting.key = kk; if (end) { try { localStorage.setItem('kp3s', JSON.stringify(day)); } catch (_) { /* pour cette fois */ } if (k === 'nord') commit(); if (k === 's') sunUI(); } };
-    q('#v3sn').addEventListener('input', e => { if (e.target.dataset.s !== 's') sunIn(e, false); }); q('#v3sn').addEventListener('change', e => sunIn(e, true));
+    const sunIn = (e, end) => { const k = e.target.dataset.s; if (!k) return; const keep3 = () => { try { localStorage.setItem('kp3s', JSON.stringify(day)); } catch (_) { /* pour cette fois */ } }; if (k === 'q') { setQuality(e.target.value); keep3(); sunUI(); return; } if (k === 'b') { day.b = +e.target.value; e.target.parentNode.querySelector('output').textContent = day.b + ' %'; eye.jump = true; room3 = -2; dirty = true; if (end) keep3(); return; } if (k === 's') day.s = e.target.value; else if (k === 'h') day.h = +e.target.value; else { const v = +e.target.value % 360; if (v) doc.nord = v; else delete doc.nord; } const o = e.target.parentNode.querySelector('output'); if (o) o.textContent = k === 'h' ? Math.floor(day.h) + ' h ' + (day.h % 1 ? '30' : '00') : e.target.value + '°'; const kk = lighting.key; if (!end) lighting.key = day.s + day.h + (doc.nord || 0); lighting(); if (!end) lighting.key = kk; if (end) { relight(); try { localStorage.setItem('kp3s', JSON.stringify(day)); } catch (_) { /* pour cette fois */ } if (k === 'nord') commit(); if (k === 's') sunUI(); } };
+    q('#v3sn').addEventListener('input', e => { if (!['s', 'q'].includes(e.target.dataset.s)) sunIn(e, false); }); q('#v3sn').addEventListener('change', e => sunIn(e, true));
     q('#v3mp').addEventListener('change', e => { if (e.target.dataset.w) { wallSel = e.target.value; wallUI(); } });
     q('#v3mp').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.wm || b.dataset.wc) setWalls(b.dataset); else if ('all' in b.dataset) { setWalls({}, true); toast('Appliqué à tout le niveau'); } });
     document.addEventListener('pointerdown', e => { for (const k in pops) { const { B, P, shut } = pops[k]; if (!P.hidden && !P.contains(e.target) && !B.contains(e.target) && !q('#v3c').contains(e.target)) shut(); } if (!pop.hidden && !pop.contains(e.target) && e.target !== fb) closePop(); if (!rp.hidden && !rp.contains(e.target) && e.target !== rb) closeRoof(); });
@@ -329,9 +360,9 @@ const View3D = (() => {
   }
   async function open() {
     if (opened) return; if (!bounds(false)) { toast('Le plan est vide'); return; } cancelDraw(); setTool('select'); sel = null; render(); panel(); closeMenu(); q('#v3').hidden = false; q('#v3x').hidden = false; opened = true; q('#v3d').setAttribute('aria-pressed', true); q('#v3d').textContent = 'Retour au plan';
-    try { await init(); if (!opened) return; size(); build(); full = roofOn = false; view('over'); q('#v3x').hidden = true; last = performance.now(); cancelAnimationFrame(raf); raf = requestAnimationFrame(tick); } catch (e) { console.warn(e); close(); toast('Vue 3D impossible sur cet ordinateur (accélération graphique indisponible)'); }
+    try { await init(); if (!opened) return; ren.setPixelRatio(Math.min(devicePixelRatio, day.q === 'superbe' ? 1.6 : 2)); size(); build(); full = roofOn = false; view('over'); q('#v3x').hidden = true; last = performance.now(); cancelAnimationFrame(raf); raf = requestAnimationFrame(tick); } catch (e) { console.warn(e); close(); toast('Vue 3D impossible sur cet ordinateur (accélération graphique indisponible)'); }
   }
-  function close() { if (!opened) return; opened = false; q('#v3f').hidden = q('#v3g').hidden = q('#v3sn').hidden = q('#v3mp').hidden = true; keys.clear(); cancelAnimationFrame(raf); q('#v3').hidden = true; q('#v3d').setAttribute('aria-pressed', false); q('#v3d').textContent = 'Vue 3D'; render(); }
-  return { open, close, back: () => (mode === 'walk' ? view('over') : close()), orb: () => orb, pt: (...a) => pt(...a), get opened() { return opened; }, get debug() { return { mod, T, roofG, roofOn, roofTop, LV, upto, wl, furn, doors, show, sun, day, amb, scene, cam, mode, spots, free, solids: (LV[wl] || {}).solids, C, world, ren, pos: cam && C ? [cam.position.x * 100 + C.x, cam.position.z * 100 + C.y].map(Math.round) : null, y: cam && Math.round(cam.position.y * 100) }; } };
+  function close() { if (!opened) return; opened = false; if (lu) { clearTimeout(bakeT); lu.stop(); lu.free(); chip(-1); } q('#v3f').hidden = q('#v3g').hidden = q('#v3sn').hidden = q('#v3mp').hidden = true; keys.clear(); cancelAnimationFrame(raf); q('#v3').hidden = true; q('#v3d').setAttribute('aria-pressed', false); q('#v3d').textContent = 'Vue 3D'; render(); }
+  return { open, close, back: () => (mode === 'walk' ? view('over') : close()), orb: () => orb, pt: (...a) => pt(...a), get opened() { return opened; }, get debug() { return { lu, lit, busy: busyP >= 0, eye, look: (a, b) => { yaw = a; pitch = b; dirty = true; }, mod, T, roofG, roofOn, roofTop, LV, upto, wl, furn, doors, show, sun, day, amb, scene, cam, mode, spots, free, solids: (LV[wl] || {}).solids, C, world, ren, pos: cam && C ? [cam.position.x * 100 + C.x, cam.position.z * 100 + C.y].map(Math.round) : null, y: cam && Math.round(cam.position.y * 100) }; } };
 })();
 document.querySelector('#v3d').addEventListener('click', e => { e.currentTarget.blur(); View3D.opened ? View3D.close() : View3D.open(); });
