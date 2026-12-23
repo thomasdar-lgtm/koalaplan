@@ -43,7 +43,7 @@ const until=async(f,ms=15000)=>{const t=Date.now();while(Date.now()-t<ms){if(awa
   await reprise('Avant connexion',"filePath='/tmp/Avant.koaplan'");ok('plan enregistré avant la connexion : envoyé tout seul',await parti('Avant connexion'));
   await reprise('Envoi perdu','doc.cloud=true');ok('envoi perdu : renvoyé tout seul',await parti('Envoi perdu'));
   ok('pastille verte une fois reçu',await until(async()=>(await A2.p.textContent('#sync')).includes('Synchronisé')));
-  const n0=await A2.ev('Sync.plans.length');await A2.ev("example();doc.name='Pas enregistré';commit()");await wait(2500);
+  const n0=await A2.ev('Sync.plans.length');await A2.ev("Accueil.close();example();doc.name='Pas enregistré';commit()");await wait(2500);
   ok('plan non enregistré : pas envoyé, et la pastille le dit',await A2.ev('Sync.plans.length')===n0&&(await A2.p.textContent('#sync')).includes('Pas envoyé'),await A2.p.textContent('#sync'));
   await A2.p.click('#sync');await A2.p.screenshot({path:path.join(SHOT,'sync-pas-envoye.png')});await A2.p.click('.sdlg [data-a=env]');ok('bouton « Envoyer ce plan »',await parti('Pas enregistré'));
   await A2.ev("example();doc.name='Fichier bloqué';filePath='/dossier/absent/x.koaplan';save()");ok('fichier impossible à écrire : envoyé quand même',await parti('Fichier bloqué'));
