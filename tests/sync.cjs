@@ -38,5 +38,14 @@ const until=async(f,ms=15000)=>{const t=Date.now();while(Date.now()-t<ms){if(awa
   await B.p.evaluate("example();save()");ok('refus expliqué, jamais « synchronisé »',await until(async()=>/refuse/.test(await B.ev("$('#toast').textContent"))),await B.ev("$('#toast').textContent"));await B.p.click('#sync');const D=await B.p.textContent('.sdlg');ok('la fenêtre donne la raison',/refuse/.test(D)&&/Réessayer/.test(D),D);await B.p.screenshot({path:path.join(SHOT,'sync-refus.png')});await B.p.click('.sdlg [data-a=no]');
   // redémarrage : toujours connecté
   await A.a.close();const A2=await device('A');ok('toujours connecté après redémarrage',await until(()=>A2.ev('Sync.on')));
+  // plans enregistrés mais jamais arrivés dans Firebase : ils partent seuls au démarrage
+  const parti=n=>until(()=>A2.ev(`Sync.plans.some(p=>p.name==='${n}')&&!Sync.pending`)),reprise=async(n,s)=>{await A2.ev(`example();doc.name='${n}';${s};setDirty(false);autosave()`);await A2.p.reload();await A2.p.waitForTimeout(1500)};
+  await reprise('Avant connexion',"filePath='/tmp/Avant.koaplan'");ok('plan enregistré avant la connexion : envoyé tout seul',await parti('Avant connexion'));
+  await reprise('Envoi perdu','doc.cloud=true');ok('envoi perdu : renvoyé tout seul',await parti('Envoi perdu'));
+  ok('pastille verte une fois reçu',await until(async()=>(await A2.p.textContent('#sync')).includes('Synchronisé')));
+  const n0=await A2.ev('Sync.plans.length');await A2.ev("example();doc.name='Pas enregistré';commit()");await wait(2500);
+  ok('plan non enregistré : pas envoyé, et la pastille le dit',await A2.ev('Sync.plans.length')===n0&&(await A2.p.textContent('#sync')).includes('Pas envoyé'),await A2.p.textContent('#sync'));
+  await A2.p.click('#sync');await A2.p.screenshot({path:path.join(SHOT,'sync-pas-envoye.png')});await A2.p.click('.sdlg [data-a=env]');ok('bouton « Envoyer ce plan »',await parti('Pas enregistré'));
+  await A2.ev("example();doc.name='Fichier bloqué';filePath='/dossier/absent/x.koaplan';save()");ok('fichier impossible à écrire : envoyé quand même',await parti('Fichier bloqué'));
   console.log('erreurs',err);await A2.a.close();await B.a.close();process.exit(bad||err.length?1:0);
 })().catch(e=>{console.error(e);process.exit(1)});

@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = '1.19.5';
+const APP_VERSION = '1.19.6';
 const G = window.Geo, FU = window.Furniture;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -109,7 +109,7 @@ function commit() {
   for (const r of geo().rooms) { const n = nameOf(r); if (n) { n.x = r.label.x; n.y = r.label.y; } }
   const s = JSON.stringify(doc);
   if (s !== lastSnap) { Sync.changed(); undoS.push(lastSnap); if (undoS.length > 200) undoS.shift(); redoS = []; lastSnap = s; setDirty(true); }
-  autosave(); render(); panel();
+  autosave(); render(); panel(); Sync.check();
 }
 function setDirty(v) {
   dirty = v;
@@ -126,7 +126,7 @@ function timeTravel(from, to) {
 function loadDoc(d, path, isDirty) {
   View3D.close();
   doc = d; filePath = path || null; undoS = []; redoS = []; lastSnap = JSON.stringify(doc); cache = null; sel = null; cancelDraw(); setTool('select');
-  setDirty(!!isDirty); autosave(); fit(); panel();
+  setDirty(!!isDirty); autosave(); fit(); panel(); Sync.check();
 }
 
 /* ---------- Dessin SVG ---------- */
@@ -969,7 +969,7 @@ async function save(as) {
   const android = window.native && native.platform === 'android';
   if (Sync.on && !as && !android && !filePath) { doc.cloud = true; lastSnap = JSON.stringify(doc); setDirty(false); autosave(); toast('Plan enregistré, envoi en cours…'); Sync.push(true, true); return true; }
   const path0 = as ? null : filePath, r = await native.save({ path: path0, name: doc.name, data: JSON.stringify({ app: 'koalaplan', ...doc }) });
-  if (!r) return false; if (r.error) { toast('Enregistrement impossible : ' + r.error); return false; }
+  if (!r) return false; if (r.error) { toast('Enregistrement impossible : ' + r.error); if (Sync.on && !as) { doc.cloud = true; lastSnap = JSON.stringify(doc); autosave(); Sync.push(true, true); } return false; } // le fichier a échoué : le plan part quand même dans Firebase
   if (!path0) { doc.name = base(r.path); lastSnap = JSON.stringify(doc); }
   filePath = r.path; if (Sync.on) { doc.cloud = true; lastSnap = JSON.stringify(doc); }
   setDirty(false); autosave(); toast(Sync.on ? 'Plan enregistré, envoi en cours…' : 'Plan enregistré'); if (Sync.on) Sync.push(true, true); return true;
