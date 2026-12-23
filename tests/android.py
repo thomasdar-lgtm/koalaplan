@@ -26,6 +26,7 @@ def tap(txt):
     p = find(txt); ok('toucher « ' + txt + ' »', p is not None)
     if p: sh('shell', 'input', 'tap', str(p[0]), str(p[1])); time.sleep(3)
     return p
+sh('root'); time.sleep(4); sh('wait-for-device') # pour pouvoir couper le moteur d'affichage à la fin
 print(sh('install', '-r', apk).strip())
 time.sleep(20) # laisse l'émulateur finir de démarrer
 sh('logcat', '-c'); suivi = open(f'{out}/journal.txt', 'w'); subprocess.Popen(['adb', 'logcat', '-b', 'all'], stdout=suivi, stderr=subprocess.DEVNULL) # suivi en continu : la mémoire du téléphone n'en garde que quelques minutes
@@ -47,6 +48,14 @@ tap('Plus d’actions'); tap('Enregistrer'); tap('Plus d’actions'); tap('Ouvri
 sh('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(2)
 sh('shell', 'am', 'force-stop', 'com.koala.koalaplan'); sh('shell', 'am', 'start', '-n', 'com.koala.koalaplan/.MainActivity'); time.sleep(10)
 ok('plan retrouvé après redémarrage', find('Séjour') is not None); shot('7-relance')
+# Android coupe parfois le moteur d'affichage (mémoire pleine) : l'appli doit revenir seule, avec le plan
+moteur = lambda: [l.split()[1] for l in sh('shell', 'ps', '-A').splitlines() if 'webview:sandboxed_process' in l]
+avant = moteur(); appli = sh('shell', 'pidof', 'com.koala.koalaplan').strip()
+for x in avant: sh('shell', 'kill', '-9', x)
+time.sleep(10); apres = moteur()
+ok('moteur d’affichage coupé puis relancé', bool(avant) and bool(apres) and not set(avant) & set(apres), f'{avant} -> {apres}')
+ok('appli toujours ouverte', appli != '' and sh('shell', 'pidof', 'com.koala.koalaplan').strip() == appli, appli)
+ok('plan retrouvé après la coupure', find('Séjour') is not None); shot('8-coupure')
 suivi.flush(); log = open(f'{out}/journal.txt', errors='replace').read(); L = log.splitlines()
 # un plantage de l'appli porte toujours « Process: com.koala.koalaplan » juste après ; ceux de l'outil de test (uiautomator) sont affichés sans compter
 errs = [l for l in L if 'CONSOLE' in l and ('Uncaught' in l or 'Error' in l)]

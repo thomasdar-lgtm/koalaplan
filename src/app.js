@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = '1.19.4';
+const APP_VERSION = '1.19.5';
 const G = window.Geo, FU = window.Furniture;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
