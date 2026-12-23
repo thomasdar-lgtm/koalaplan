@@ -9,8 +9,8 @@ def nodes():
     try: nn = [n for n in ET.fromstring(x[x.index('<'):].encode()).iter('node')]
     except Exception: return []
     gel = [n.get('text') for n in nn if "isn't responding" in (n.get('text') or '')]
-    if gel and 'Koalaplan' not in gel[0]: # fenêtre d'une autre appli de l'émulateur (son écran d'accueil) posée devant la nôtre
-        print('fenêtre système fermée :', gel[0])
+    if gel: # « ne répond pas » : la nôtre (émulateur lent, compté LENT plus bas) ou l'écran d'accueil de l'émulateur posé devant
+        print('attendre :', gel[0])
         for n in nn:
             if n.get('text') == 'Wait':
                 a, b, c, d = map(int, re.findall(r'\d+', n.get('bounds'))); sh('shell', 'input', 'tap', str((a + c) // 2), str((b + d) // 2)); time.sleep(2)
@@ -27,11 +27,13 @@ def tap(txt):
     if p: sh('shell', 'input', 'tap', str(p[0]), str(p[1])); time.sleep(3)
     return p
 print(sh('install', '-r', apk).strip())
-sh('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1'); time.sleep(20) # laisse l'émulateur finir de démarrer
-sh('logcat', '-c'); sh('shell', 'am', 'start', '-n', 'com.koala.koalaplan/.MainActivity'); time.sleep(12)
+time.sleep(20) # laisse l'émulateur finir de démarrer
+sh('logcat', '-c'); suivi = open(f'{out}/journal.txt', 'w'); subprocess.Popen(['adb', 'logcat', '-b', 'all'], stdout=suivi, stderr=subprocess.DEVNULL) # suivi en continu : la mémoire du téléphone n'en garde que quelques minutes
+sh('shell', 'am', 'start', '-n', 'com.koala.koalaplan/.MainActivity'); time.sleep(12)
 print(sh('shell', 'dumpsys', 'activity', 'activities').split('mResumedActivity')[-1][:200])
 if find('Commencer un plan', 25) is None: # premier démarrage de la WebView de l'émulateur parfois bloqué : une seule relance
     print('premier lancement bloqué, relance'); shot('0-bloque'); sh('shell', 'am', 'force-stop', 'com.koala.koalaplan'); sh('shell', 'am', 'start', '-n', 'com.koala.koalaplan/.MainActivity'); time.sleep(12)
+if find('Commencer un plan', 3) is None: shot('0-absent'); print('appli absente :', sh('shell', 'dumpsys', 'activity', 'activities').split('mResumedActivity')[-1][:300])
 nn = nodes(); print('noeuds UI :', len(nn), [ (n.get('class'), n.get('text')[:30], n.get('content-desc')[:30]) for n in nn][:40])
 open(f'{out}/ui.xml', 'w').write(sh('shell', 'cat', '/sdcard/u.xml'))
 shot('1-accueil'); ok('écran d’accueil affiché', find('Commencer un plan') is not None)
@@ -45,7 +47,7 @@ tap('Plus d’actions'); tap('Enregistrer'); tap('Plus d’actions'); tap('Ouvri
 sh('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(2)
 sh('shell', 'am', 'force-stop', 'com.koala.koalaplan'); sh('shell', 'am', 'start', '-n', 'com.koala.koalaplan/.MainActivity'); time.sleep(10)
 ok('plan retrouvé après redémarrage', find('Séjour') is not None); shot('7-relance')
-log = sh('logcat', '-d'); L = log.splitlines()
+suivi.flush(); log = open(f'{out}/journal.txt', errors='replace').read(); L = log.splitlines()
 # un plantage de l'appli porte toujours « Process: com.koala.koalaplan » juste après ; ceux de l'outil de test (uiautomator) sont affichés sans compter
 errs = [l for l in L if 'CONSOLE' in l and ('Uncaught' in l or 'Error' in l)]
 for i, l in enumerate(L):
@@ -55,6 +57,8 @@ for i, l in enumerate(L):
         if 'com.koala.koalaplan' in bloc and 'ANR in' in l: print('LENT ', l)
         elif 'com.koala.koalaplan' in bloc: errs.append(bloc)
         else: print('plantage hors appli :', bloc)
+    elif 'moteur coup' in l or ('koalaplan' in l and ('has died' in l or 'am_kill' in l or 'am_proc_died' in l or 'Killing' in l)): print('ARRET', l[:300])
 ok('aucune erreur dans le journal', not errs, '\n'.join(errs[:10]))
 open(f'{out}/logcat.txt', 'w').write('\n'.join(l for l in log.splitlines() if 'koalaplan' in l.lower() or 'chromium' in l.lower() or 'console' in l.lower())[-60000:])
+L = [l for l in L if 'nativeloader' not in l]; open(f'{out}/journal.txt', 'w').write('\n'.join(L)[-6000000:])
 sys.exit(1 if bad else 0)

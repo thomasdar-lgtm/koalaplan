@@ -5,6 +5,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -25,6 +27,8 @@ class MainActivity : ComponentActivity() {
     /** Plan reçu au lancement (JSON {path, data}), lu une seule fois par l'interface. */
     @Volatile var pending: String? = null
     var printWeb: WebView? = null
+    /** Vrai quand Android a coupé le moteur d'affichage : la page est alors rechargée. */
+    private var moteurCoupe = false
     private var fileCb: ValueCallback<Array<Uri>>? = null
     private val pickFile = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         fileCb?.onReceiveValue(if (uri != null) arrayOf(uri) else null)
@@ -56,6 +60,15 @@ class MainActivity : ComponentActivity() {
                 runCatching { startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
                 return true
             }
+
+            // sans ceci, Android ferme toute l'appli quand il coupe le moteur (mémoire pleine) ; le brouillon est repris au rechargement
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                android.util.Log.w("Koalaplan", "moteur coupé, plantage=" + detail.didCrash())
+                (view.parent as? ViewGroup)?.removeView(view)
+                view.destroy()
+                if (view === web) { moteurCoupe = true; recreate() }
+                return true
+            }
         }
         web.webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(w: WebView, cb: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
@@ -67,7 +80,7 @@ class MainActivity : ComponentActivity() {
         }
         web.addJavascriptInterface(Bridge(this), "KP")
         pending = readIntent(intent)
-        if (savedInstanceState != null) web.restoreState(savedInstanceState) else web.loadUrl("https://$HOST/assets/www/index.html")
+        if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) web.loadUrl("https://$HOST/assets/www/index.html")
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -83,7 +96,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        web.saveState(outState)
+        if (!moteurCoupe) web.saveState(outState)
     }
 
     override fun onDestroy() {
@@ -93,7 +106,7 @@ class MainActivity : ComponentActivity() {
 
     /** Envoie un évènement à l'interface (mises à jour, plan reçu). */
     fun emit(type: String, json: String) = runOnUiThread {
-        web.evaluateJavascript("window.__kp && __kp.emit(${JSONObject.quote(type)}, $json)", null)
+        if (!moteurCoupe) web.evaluateJavascript("window.__kp && __kp.emit(${JSONObject.quote(type)}, $json)", null)
     }
 
     private fun readIntent(i: Intent?): String? {
