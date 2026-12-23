@@ -5,7 +5,7 @@ const ver=()=>{try{return execFileSync('powershell',['-NoProfile','-Command',`(G
 (async()=>{
  console.log('avant :',ver());
  const a=await _electron.launch({executablePath:exe,args:['--no-sandbox'],timeout:60000});const p=await a.firstWindow();
- await p.waitForTimeout(1500);await p.evaluate("addRoom({x:0,y:0},{x:400,y:300});commit()");
+ for(let i=0;i<60;i++){if(await p.evaluate("typeof addRoom==='function'&&typeof doc==='object'").catch(()=>false))break;await wait(1000)}await p.waitForTimeout(1500);await p.evaluate("addRoom({x:0,y:0},{x:400,y:300});commit()");
  await p.waitForSelector('#upd:not([hidden])',{timeout:240000});console.log(await p.textContent('#updv'));
  p.click('#updgo').catch(()=>{});
  for(let i=0;i<60;i++){await wait(3000);if(ver().startsWith(want))break}
