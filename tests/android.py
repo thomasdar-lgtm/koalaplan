@@ -6,8 +6,16 @@ def ok(n, c, x=''): print('OK ' if c else 'KO ', n, x); c or bad.append(n)
 def shot(n): open(f'{out}/{n}.png', 'wb').write(subprocess.run(['adb', 'exec-out', 'screencap', '-p'], capture_output=True, timeout=60).stdout)
 def nodes():
     sh('shell', 'uiautomator', 'dump', '/sdcard/u.xml'); x = sh('shell', 'cat', '/sdcard/u.xml')
-    try: return [n for n in ET.fromstring(x[x.index('<'):].encode()).iter('node')]
+    try: nn = [n for n in ET.fromstring(x[x.index('<'):].encode()).iter('node')]
     except Exception: return []
+    gel = [n.get('text') for n in nn if "isn't responding" in (n.get('text') or '')]
+    if gel and 'Koalaplan' not in gel[0]: # fenêtre d'une autre appli de l'émulateur (son écran d'accueil) posée devant la nôtre
+        print('fenêtre système fermée :', gel[0])
+        for n in nn:
+            if n.get('text') == 'Wait':
+                a, b, c, d = map(int, re.findall(r'\d+', n.get('bounds'))); sh('shell', 'input', 'tap', str((a + c) // 2), str((b + d) // 2)); time.sleep(2)
+        return []
+    return nn
 def find(txt, tries=20):
     for _ in range(tries):
         for n in nodes():
@@ -19,6 +27,7 @@ def tap(txt):
     if p: sh('shell', 'input', 'tap', str(p[0]), str(p[1])); time.sleep(3)
     return p
 print(sh('install', '-r', apk).strip())
+sh('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1'); time.sleep(20) # laisse l'émulateur finir de démarrer
 sh('logcat', '-c'); sh('shell', 'am', 'start', '-n', 'com.koala.koalaplan/.MainActivity'); time.sleep(12)
 print(sh('shell', 'dumpsys', 'activity', 'activities').split('mResumedActivity')[-1][:200])
 if find('Commencer un plan', 25) is None: # premier démarrage de la WebView de l'émulateur parfois bloqué : une seule relance
