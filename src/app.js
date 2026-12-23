@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = '1.19.1';
+const APP_VERSION = '1.19.2';
 const G = window.Geo, FU = window.Furniture;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -967,12 +967,12 @@ let tt; function toast(m) { const t = $('#toast'); t.textContent = m; t.classLis
 const base = p => p.split(/[\\/]/).pop().replace(/\.koaplan$/i, '');
 async function save(as) {
   const android = window.native && native.platform === 'android';
-  if (Sync.on && !as && !android && !filePath) { doc.cloud = true; lastSnap = JSON.stringify(doc); setDirty(false); autosave(); Sync.push(true); toast('Plan enregistré et synchronisé'); return true; }
+  if (Sync.on && !as && !android && !filePath) { doc.cloud = true; lastSnap = JSON.stringify(doc); setDirty(false); autosave(); toast('Plan enregistré, envoi en cours…'); Sync.push(true, true); return true; }
   const path0 = as ? null : filePath, r = await native.save({ path: path0, name: doc.name, data: JSON.stringify({ app: 'koalaplan', ...doc }) });
   if (!r) return false; if (r.error) { toast('Enregistrement impossible : ' + r.error); return false; }
   if (!path0) { doc.name = base(r.path); lastSnap = JSON.stringify(doc); }
-  filePath = r.path; if (Sync.on) { doc.cloud = true; lastSnap = JSON.stringify(doc); Sync.push(true); }
-  setDirty(false); autosave(); toast(Sync.on ? 'Plan enregistré et synchronisé' : 'Plan enregistré'); return true;
+  filePath = r.path; if (Sync.on) { doc.cloud = true; lastSnap = JSON.stringify(doc); }
+  setDirty(false); autosave(); toast(Sync.on ? 'Plan enregistré, envoi en cours…' : 'Plan enregistré'); if (Sync.on) Sync.push(true, true); return true;
 }
 async function okToLeave() { if (!dirty || !doc.walls.length && !doc.items.length && !doc.texts.length) return true; const a = await native.confirmUnsaved(); return a === 'discard' || a === 'save' && await save(); }
 function openCloud(p) { try { const d = sanitize(JSON.parse(p.data)); d.id = p.id; d.cloud = true; d.name = p.name || d.name; loadDoc(d, null); Sync.opened(p); return true; } catch (e) { toast('Ouverture impossible : plan illisible'); } }

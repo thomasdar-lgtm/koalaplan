@@ -5,7 +5,7 @@ const Sync = (() => {
   const CFG = { apiKey: 'AIzaSyBicPAoUdgBNfmU2zKG1gyhdV2FiHGf5BA', authDomain: 'koalaplan-d7e4b.firebaseapp.com', projectId: 'koalaplan-d7e4b', storageBucket: 'koalaplan-d7e4b.firebasestorage.app', messagingSenderId: '164326446447', appId: '1:164326446447:web:a3c2b4590d807d023c849a' };
   const MAIL = 'thomas.darregert@gmail.com', q = s => document.querySelector(s);
   let seen = 0;
-  let auth = null, db = null, user = null, unsub = null, plans = [], pending = false, online = navigator.onLine, timer = 0, sent = '', failed = '', started = false;
+  let auth = null, db = null, user = null, unsub = null, plans = [], pending = false, online = navigator.onLine, timer = 0, sent = '', failed = '', refus = '', bloque = 0, relance = 0, annonce = false, started = false;
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const st = document.createElement('style');
   st.textContent = `.sdlg{position:fixed;inset:0;z-index:50;background:#00071acc;display:grid;place-items:center;padding:16px}.sdlg>div{width:min(460px,100%);max-height:86vh;display:flex;flex-direction:column;background:#0b1530;border:1px solid #24315a;border-radius:16px;padding:18px;box-shadow:0 20px 50px #000a}
@@ -22,7 +22,7 @@ const Sync = (() => {
       const end = v => { d.remove(); done(v); }; d.addEventListener('cancel', () => end(null)); d.addEventListener('click', e => { if (e.target === d) end(null); }); setup(d, end);
     });
   }
-  const words = e => { const c = (e && e.code) || ''; return /invalid-credential|wrong-password|user-not-found|invalid-email/.test(c) ? 'E-mail ou mot de passe incorrect' : /network/.test(c) ? 'Pas de connexion internet' : /too-many/.test(c) ? 'Trop d’essais, réessaie dans quelques minutes' : /permission/.test(c) ? 'Accès refusé par Firebase (règles de la base)' : 'Erreur : ' + (c || (e && e.message) || 'inconnue'); };
+  const words = e => { const c = (e && e.code) || ''; return /invalid-credential|wrong-password|user-not-found|invalid-email/.test(c) ? 'E-mail ou mot de passe incorrect' : /network/.test(c) ? 'Pas de connexion internet' : /too-many/.test(c) ? 'Trop d’essais, réessaie dans quelques minutes' : /permission/.test(c) ? 'Firebase refuse l’accès à la base (règles à publier)' : 'Erreur : ' + (c || (e && e.message) || 'inconnue'); };
 
   function init() {
     if (started || !window.FB) return; started = true;
@@ -38,14 +38,14 @@ const Sync = (() => {
     badge();
   }
   function listen() {
-    if (unsub) { unsub(); unsub = null; } plans = [];
+    clearTimeout(relance); if (unsub) { unsub(); unsub = null; } plans = []; if (!user) refus = failed = '';
     if (!user) return;
     unsub = FB.onSnapshot(FB.collection(db, 'plans'), { includeMetadataChanges: true }, snap => {
-      pending = snap.metadata.hasPendingWrites;
+      if (refus) { refus = failed = ''; push(true); } pending = snap.metadata.hasPendingWrites; clearTimeout(bloque); if (pending) bloque = setTimeout(() => { if (pending && online) { failed = 'Firebase ne répond pas : la base Firestore existe-t-elle ?'; badge(); } }, 25000); else if (/ne répond pas/.test(failed)) failed = '';
       plans = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => !p.deleted && typeof p.data === 'string').sort((a, b) => b.updated - a.updated);
       for (const c of snap.docChanges()) if (c.type !== 'removed' && c.doc.id === doc.id && !c.doc.metadata.hasPendingWrites) remote(c.doc.data());
       badge(); Accueil.plansChanged();
-    }, e => { console.warn(e); toast('Synchro : ' + words(e)); badge(true); });
+    }, e => { console.warn(e); unsub = null; if (refus !== words(e)) toast('Synchro : ' + words(e)); refus = words(e); badge(); clearTimeout(relance); relance = setTimeout(() => { if (user) listen(); }, 30000); });
   }
   // le plan ouvert a été modifié sur un autre appareil
   function remote(r) {
@@ -55,11 +55,13 @@ const Sync = (() => {
     try { const d = sanitize(JSON.parse(r.data)); d.id = doc.id; d.cloud = true; loadDoc(d, filePath, false); sent = JSON.stringify({ app: 'koalaplan', ...doc }); toast('Plan mis à jour depuis ' + (r.device === 'android' ? 'le téléphone' : 'le PC')); } catch (e) { console.warn(e); }
   }
   const dirtySince = () => !!doc.cloud && JSON.stringify({ app: 'koalaplan', ...doc }) !== sent;
-  function push(now) {
+  // dire : prévenir quand Firebase a vraiment reçu le plan
+  function push(now, dire) {
+    annonce = annonce || !!dire;
     clearTimeout(timer); if (!user || !doc.cloud || !doc.id) return;
     timer = setTimeout(() => {
-      const data = JSON.stringify({ app: 'koalaplan', ...doc }); if (data === sent) return; sent = data;
-      FB.setDoc(FB.doc(db, 'plans', doc.id), { name: doc.name, data, updated: Date.now(), device: window.native && native.platform === 'android' ? 'android' : 'pc' }).then(() => { failed = ''; badge(); }).catch(e => { failed = words(e); sent = ''; badge(); toast('Synchro impossible : ' + failed); });
+      const data = JSON.stringify({ app: 'koalaplan', ...doc }); if (data === sent) { if (annonce && !refus && !failed) toast(pending ? 'Plan enregistré, envoi en cours…' : 'Plan enregistré et synchronisé'); annonce = false; return; } sent = data;
+      FB.setDoc(FB.doc(db, 'plans', doc.id), { name: doc.name, data, updated: Date.now(), device: window.native && native.platform === 'android' ? 'android' : 'pc' }).then(() => { failed = ''; badge(); if (annonce) toast('Plan enregistré et synchronisé'); annonce = false; }).catch(e => { failed = words(e); sent = ''; annonce = false; badge(); toast('Synchro impossible : ' + failed); });
       badge();
     }, now ? 0 : 1500);
   }
@@ -67,13 +69,16 @@ const Sync = (() => {
   function badge(err) {
     const b = q('#sync'); if (!b) return; let c = '', t = 'Synchro', tip = 'Se connecter pour synchroniser les plans entre le PC et le téléphone';
     if (!auth) { c = 'err'; t = 'Synchro'; tip = 'Synchro indisponible'; }
-    else if (user) { if (err || failed) { c = 'err'; t = 'Erreur'; tip = failed || 'Erreur de synchro'; } else if (!online) { c = 'wait'; t = 'Hors ligne'; tip = 'Les changements partiront au retour de la connexion'; } else if (pending) { c = 'wait'; t = 'Envoi…'; tip = 'Envoi en cours'; } else { c = 'ok'; t = 'Synchronisé'; tip = doc.cloud ? 'Ce plan est synchronisé' : 'Connecté : enregistre ce plan pour le synchroniser'; } }
+    else if (user) { if (err || refus || failed) { c = 'err'; t = 'Erreur'; tip = refus || failed || 'Erreur de synchro'; } else if (!online) { c = 'wait'; t = 'Hors ligne'; tip = 'Les changements partiront au retour de la connexion'; } else if (pending) { c = 'wait'; t = 'Envoi…'; tip = 'Envoi en cours'; } else { c = 'ok'; t = 'Synchronisé'; tip = doc.cloud ? 'Ce plan est synchronisé' : 'Connecté : enregistre ce plan pour le synchroniser'; } }
     b.className = 'h ' + c; b.querySelector('span').textContent = t; b.title = tip;
   }
   /* ---------- Connexion ---------- */
   function account() {
     if (!auth) { toast('Synchro indisponible sur cet appareil'); return; }
-    if (user) return dialog(`<h2>Synchro</h2><p>Connecté avec ${esc(user.email)}.<br>${plans.length} plan${plans.length > 1 ? 's' : ''} synchronisé${plans.length > 1 ? 's' : ''}. Un plan est synchronisé dès son premier enregistrement, puis à chaque modification.</p><div class="r"><button data-a="out">Se déconnecter</button><button class="y" data-a="no">Fermer</button></div>`, (d, end) => d.addEventListener('click', async e => { const b = e.target.closest('[data-a]'); if (!b) return; if (b.dataset.a === 'out') { await FB.signOut(auth); toast('Déconnecté'); } end(); }));
+    if (user) {
+      const e = refus || failed, n = plans.length, sur = window.native && native.platform === 'android' ? 'cet appareil' : 'ce PC', etat = e ? '' : !online ? 'Pas de connexion internet : tes changements partiront à son retour.' : pending ? 'Envoi en cours…' : doc.cloud && plans.some(p => p.id === doc.id) ? 'Le plan ouvert est synchronisé.' : 'Le plan ouvert est seulement sur ' + sur + '. Clique sur Enregistrer pour l’envoyer.';
+      return dialog(`<h2>Synchro</h2><p>Connecté avec ${esc(user.email)}.</p>` + (e ? `<p class="err">${esc(e)}</p><p>${/refuse/.test(e) ? 'Dans Firebase : Firestore Database, onglet Règles, puis Publier. Tes plans restent sur ' + sur + ' en attendant.' : 'Tes plans restent sur ' + sur + ' en attendant.'}</p>` : `<p><b>${n} plan${n > 1 ? 's' : ''} synchronisé${n > 1 ? 's' : ''}</b><br>${etat}</p><p>Sur un autre appareil : connecte-toi avec le même compte, puis touche « Ouvrir ».</p>`) + `<div class="r"><button data-a="out">Se déconnecter</button>${e ? '<button data-a="re">Réessayer</button>' : ''}<button class="y" data-a="no">Fermer</button></div>`, (d, end) => d.addEventListener('click', async ev => { const b = ev.target.closest('[data-a]'); if (!b) return; if (b.dataset.a === 'out') { await FB.signOut(auth); toast('Déconnecté'); } if (b.dataset.a === 're') { failed = ''; sent = ''; toast('Nouvel essai…'); listen(); push(true, true); } end(); }));
+    }
     return dialog(`<h2>Synchroniser mes plans</h2><p>Connecte-toi une fois sur chaque appareil : tes plans enregistrés seront les mêmes sur le PC, le téléphone et la tablette.</p><form><label>E-mail<input name="m" type="email" autocomplete="username" value="${MAIL}"></label><label>Mot de passe<input name="p" type="password" autocomplete="current-password"></label><p class="err" aria-live="polite"></p><div class="r"><button type="button" data-a="no">Annuler</button><button class="y" type="submit">Se connecter</button></div></form>`, (d, end) => {
       const f = d.querySelector('form'), er = d.querySelector('.err'); setTimeout(() => f.p.focus(), 50);
       d.querySelector('[data-a=no]').onclick = () => end();

@@ -20,6 +20,7 @@ const until=async(f,ms=15000)=>{const t=Date.now();while(Date.now()-t<ms){if(awa
   await login(A,'koala-test-123');ok('connexion PC',await A.ev('Sync.on'));
   await A.p.click('#ex');await A.p.waitForTimeout(400);await A.p.keyboard.press('Control+s');
   ok('enregistré sans fenêtre de fichier',await until(()=>A.ev("Sync.plans.length===1&&!dirty")),await A.ev("$('#toast').textContent"));
+  ok('annonce après réception',await until(async()=>(await A.ev("$('#toast').textContent"))==='Plan enregistré et synchronisé'));await A.p.click('#sync');ok('fenêtre : 1 plan',/1 plan synchronisé/.test(await A.p.textContent('.sdlg'))&&/ouvert est synchronisé/.test(await A.p.textContent('.sdlg')));await A.p.click('.sdlg [data-a=no]');
   ok('pastille Synchronisé',await until(async()=>(await A.p.textContent('#sync')).includes('Synchronisé')));
   await login(B,'koala-test-123');await B.p.click('#open');await B.p.waitForSelector('.home .cloud [data-o]');await B.p.screenshot({path:path.join(SHOT,'sync-mes-plans.png')});
   await B.p.click('.home .cloud [data-o]');await B.p.waitForTimeout(400);
@@ -34,6 +35,7 @@ const until=async(f,ms=15000)=>{const t=Date.now();while(Date.now()-t<ms){if(awa
   // un autre compte ne voit rien
   await B.p.click('#sync');await B.p.click('.sdlg [data-a=out]');await B.p.waitForTimeout(500);await B.p.click('#sync');await B.p.fill('.sdlg input[name=m]','autre@example.com');await B.p.fill('.sdlg input[name=p]','koala-test-123');await B.p.click('.sdlg button[type=submit]');
   ok('un autre compte est refusé',await until(async()=>(await B.p.getAttribute('#sync','class')).includes('err')),await B.p.getAttribute('#sync','title'));
+  await B.p.evaluate("example();save()");ok('refus expliqué, jamais « synchronisé »',await until(async()=>/refuse/.test(await B.ev("$('#toast').textContent"))),await B.ev("$('#toast').textContent"));await B.p.click('#sync');const D=await B.p.textContent('.sdlg');ok('la fenêtre donne la raison',/refuse/.test(D)&&/Réessayer/.test(D),D);await B.p.screenshot({path:path.join(SHOT,'sync-refus.png')});await B.p.click('.sdlg [data-a=no]');
   // redémarrage : toujours connecté
   await A.a.close();const A2=await device('A');ok('toujours connecté après redémarrage',await until(()=>A2.ev('Sync.on')));
   console.log('erreurs',err);await A2.a.close();await B.a.close();process.exit(bad||err.length?1:0);
