@@ -25,11 +25,20 @@ const View3D = (() => {
   const loadScript = src => new Promise((ok, ko) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => ko(new Error(src)); document.head.append(s); });
   const pt = (x, y, h = 0) => new T.Vector3((x - C.x) / 100, h / 100, (y - C.y) / 100);
 
-  async function init() {
+  /* Tout préparer sans figer l'écran : les matières une par une, puis les programmes graphiques en parallèle */
+  const pause = () => new Promise(r => setTimeout(r)); let ready = null, hold = null;
+  const init = () => ready || (ready = init0().catch(e => { ready = null; ren = null; throw e; }));
+  function warm() { const p = hold = Promise.race([ren.getContext().getExtension('KHR_parallel_shader_compile') ? ren.compileAsync(scene, cam).catch(() => {}) : pause(), new Promise(r => setTimeout(r, 6000))]).then(() => { if (hold === p) hold = null; dirty = true; last = performance.now(); }); return p; }
+  // finesse de l'image : baisse d'elle-même si l'appareil ne suit pas
+  let fin = 1, lent = 0, peint = false, sansGpu = false; const ratio = () => ren.setPixelRatio(Math.min(devicePixelRatio, day.q === 'superbe' ? 1.6 : 2) * fin);
+  function allure(ms) { if (!peint) return; peint = false; lent = ms > 600 ? lent + 2 : ms > 110 ? lent + 1 : Math.max(0, lent - 1); if (lent >= 4 && fin > .45) { fin *= .7; lent = 0; ratio(); size(); } }
+  async function init0() {
     if (!window.THREE) await loadScript('three.js'); if (!window.Matieres) await loadScript('matieres.js'); if (!window.Models3D) await loadScript('models3d.js'); if (!window.Ambiance) await loadScript('ambiance.js'); if (!self.BakeCore) await loadScript('bake.js'); if (!window.Lumiere) await loadScript('lumiere.js');
-    T = window.THREE; if (ren) return;
+    T = window.THREE;
     ren = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    mod = window.Models3D(T); ren.setPixelRatio(Math.min(devicePixelRatio, 2)); ren.shadowMap.enabled = true; ren.shadowMap.type = T.PCFShadowMap; ren.toneMapping = T.NeutralToneMapping; ren.toneMappingExposure = 1.04; amb = window.Ambiance(T, mod); lu = window.Lumiere(T, mod, ren, (scene = new T.Scene()), amb); ren.shadowMap.autoUpdate = false; q('#v3s').prepend(ren.domElement);
+    ren.debug.checkShaderErrors = !!window.kpShaders; const X = window.Matieres(T); for (const f of [X.bois, X.tissu, X.poil, X.marbre, X.crepi, X.metalB, X.ecorce, X.feuillage, X.flamme]) { f(); await pause(); } for (const k of ['parquet', 'carrelage', 'pierre', 'beton']) { X.sol(k); await pause(); }
+    const gl = ren.getContext(), nf = gl.getExtension('WEBGL_debug_renderer_info'); sansGpu = /swiftshader|llvmpipe|softpipe|basic render/i.test(String(gl.getParameter(nf ? nf.UNMASKED_RENDERER_WEBGL : gl.RENDERER))); if (sansGpu) fin = .55; // pas de carte graphique : image plus légère d'emblée
+    mod = window.Models3D(T, X); ratio(); ren.shadowMap.enabled = true; ren.shadowMap.type = T.PCFShadowMap; ren.toneMapping = T.NeutralToneMapping; ren.toneMappingExposure = 1.04; amb = window.Ambiance(T, mod); lu = window.Lumiere(T, mod, ren, (scene = new T.Scene()), amb); ren.shadowMap.autoUpdate = false; q('#v3s').prepend(ren.domElement);
     scene.background = new T.Color('#dfe7f1'); hemi = new T.HemisphereLight('#ffffff', '#e2ddd5', 1.9); scene.add(hemi);
     sun = new T.DirectionalLight('#fff1d8', 2.3); sun.castShadow = true; const big = ren.capabilities.maxTextureSize >= 8192 && !document.body.classList.contains('touch') ? 4096 : 2048; sun.shadow.mapSize.set(big, big); sun.shadow.radius = 2.2; sun.shadow.bias = -.0006; sun.shadow.normalBias = .02; scene.add(sun, sun.target, amb.sky);
     for (const [c, i, p] of [['#dfe9ff', .7, [6, 5, -3]], ['#f7f5f1', .5, [-2, 3, -8]]]) { const l = new T.DirectionalLight(c, i); l.position.set(...p); l.userData.i = i; fills.push(l); scene.add(l); }
@@ -81,7 +90,7 @@ const View3D = (() => {
   }
   // sols : relief des joints et brillance, plus marqués quand la belle lumière est active
   function floorLook() { const on = day.q !== 'simple'; for (const L of LV) L.floors.forEach((o, i) => { const k = L.kinds[i], m = o.material; m.bumpMap = on ? floorsB[k] : null; m.bumpScale = { parquet: 1, carrelage: 1.4, pierre: 2, beton: .5 }[k]; m.roughness = on ? { parquet: .42, carrelage: .2, pierre: .5, beton: .55 }[k] : k === 'parquet' ? .6 : .4; m.needsUpdate = true; }); }
-  function setQuality(v) { const was = day.q; day.q = v; ren.setPixelRatio(Math.min(devicePixelRatio, v === 'superbe' ? 1.6 : 2)); if (v !== 'superbe') lu.free(); lu.U.gRef.value = 0; room3 = -2; floorLook(); size(); if (was !== v && mode === 'walk') buildWalls(); else apply(); }
+  function setQuality(v) { const was = day.q; day.q = v; ratio(); if (v !== 'superbe') lu.free(); lu.U.gRef.value = 0; room3 = -2; floorLook(); size(); if (was !== v && mode === 'walk') buildWalls(); else apply(); }
   // soleil, ciel et reflets selon l'orientation du plan, la saison et l'heure
   function lighting() {
     const [a, b] = amb.hours(day.s); day.h = Math.max(a, Math.min(b, day.h)); const S = amb.sunAt(doc.nord || 0, day.s, day.h), L = amb.light(S.alt), w = mode === 'walk', z = LV.length ? LV[LV.length - 1].z + LV[LV.length - 1].H : 250, K = R * 2.2 + z / 100, D = R * 1.15 + z / 200;
@@ -250,7 +259,7 @@ const View3D = (() => {
     doors = []; if (lit()) { lu.stop(); lu.begin(day.q); lu.U.gOn.value = 0; }
     for (const L of LV) withLevel(L.i, () => levelWalls(L));
     if (!roofG) buildRoof();
-    world.traverse(o => { if (o.isMesh) lu.patch(o); }); if (lit()) for (const L of LV) lu.ready(L); places(LV[top3()]); apply();
+    world.traverse(o => { if (o.isMesh) lu.patch(o); }); if (lit()) for (const L of LV) lu.ready(L); places(LV[top3()]); apply(); warm();
   }
   function levelWalls(L) {
     H = L.H; const top = mode !== 'walk' && !full && L.i === upto ? Math.min(CUT, H) : H, { mat, box, cyl } = mod, g = geo(); if (L.shell) { L.g.remove(L.shell); dispose(L.shell); } const shell = L.shell = new T.Group(); L.g.add(shell);
@@ -342,7 +351,7 @@ const View3D = (() => {
     more = lu.draw(cam, moved, (x, y) => { sun.position.copy(p0).addScaledVector(X, x * l * .011).addScaledVector(Y, y * l * .011); sun.updateMatrixWorld(); if (show.shadow) ren.shadowMap.needsUpdate = true; }); sun.position.copy(p0); sun.updateMatrixWorld(); if (!more && show.shadow) ren.shadowMap.needsUpdate = true;
   }
   function tick(t) {
-    if (!opened) return; raf = requestAnimationFrame(tick); const dt = Math.min(.1, (t - last) / 1000); last = t; step(dt); if (mode === 'walk') cam.rotation.set(pitch, yaw, 0, 'YXZ'); else orb.update(); if (eye(dt)) dirty = true; if (!dirty) { if (more) paint(false); return; } dirty = false; amb.sky.position.copy(cam.position); paint(true); compass();
+    if (!opened) return; raf = requestAnimationFrame(tick); if (hold) { last = t; return; } allure(t - last); const dt = Math.min(.1, (t - last) / 1000); last = t; step(dt); if (mode === 'walk') cam.rotation.set(pitch, yaw, 0, 'YXZ'); else orb.update(); if (eye(dt)) dirty = true; if (!dirty) { if (more) paint(false); return; } dirty = false; amb.sky.position.copy(cam.position); paint(true); peint = true; compass();
     if (mode !== 'walk') { const s = q('#v3s'), v = new T.Vector3(); for (const { b, p } of labels) { v.copy(p).project(cam); b.hidden = v.z > 1; b.style.transform = `translate(${((v.x + 1) / 2 * s.clientWidth).toFixed(1)}px,${((1 - v.y) / 2 * s.clientHeight).toFixed(1)}px) translate(-50%,-50%)`; } }
   }
   async function shot() {
@@ -403,7 +412,7 @@ const View3D = (() => {
   }
   async function open(toit) {
     if (opened) return; if (!bounds(false)) { toast('Le plan est vide'); return; } cancelDraw(); setTool('select'); sel = null; render(); panel(); closeMenu(); q('#v3').hidden = false; q('#v3x').hidden = false; opened = true; q('#v3d').setAttribute('aria-pressed', true); q('#v3d').textContent = 'Retour au plan';
-    try { await init(); if (!opened) return; ren.setPixelRatio(Math.min(devicePixelRatio, day.q === 'superbe' ? 1.6 : 2)); size(); build(); full = roofOn = toit === true; if (toit === true) upto = wl = LV.length - 1; view('over'); q('#v3x').hidden = true; last = performance.now(); cancelAnimationFrame(raf); raf = requestAnimationFrame(tick); } catch (e) { console.warn(e); close(); toast('Vue 3D impossible sur cet ordinateur (accélération graphique indisponible)'); }
+    try { await init(); if (!opened) return; fin = sansGpu ? .55 : 1; lent = 0; ratio(); size(); await pause(); build(); full = roofOn = toit === true; if (toit === true) upto = wl = LV.length - 1; view('over'); await hold; if (!opened) return; q('#v3x').hidden = true; last = performance.now(); cancelAnimationFrame(raf); raf = requestAnimationFrame(tick); } catch (e) { console.warn(e); close(); toast('Vue 3D impossible sur cet ordinateur (accélération graphique indisponible)'); }
   }
   function close() { if (!opened) return; opened = false; if (lu) { clearTimeout(bakeT); lu.stop(); lu.free(); chip(-1); } q('#v3f').hidden = q('#v3g').hidden = q('#v3sn').hidden = q('#v3mp').hidden = true; keys.clear(); cancelAnimationFrame(raf); q('#v3').hidden = true; q('#v3d').setAttribute('aria-pressed', false); q('#v3d').textContent = 'Vue 3D'; render(); }
   return { open, close, back: () => (mode === 'walk' ? view('over') : close()), orb: () => orb, pt: (...a) => pt(...a), get opened() { return opened; }, get debug() { return { lu, lit, busy: busyP >= 0, eye, look: (a, b) => { yaw = a; pitch = b; dirty = true; }, mod, T, roofP, roofR, roofG, roofOn, roofTop, LV, upto, wl, furn, doors, show, sun, day, amb, scene, cam, mode, spots, free, solids: (LV[wl] || {}).solids, C, world, ren, pos: cam && C ? [cam.position.x * 100 + C.x, cam.position.z * 100 + C.y].map(Math.round) : null, y: cam && Math.round(cam.position.y * 100) }; } };

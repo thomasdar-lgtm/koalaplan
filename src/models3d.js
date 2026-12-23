@@ -1,7 +1,7 @@
 // Meubles en 3D. Repère local en cm : x le long du mur, y vers l'avant, dos à y = 0, h = hauteur.
-window.Models3D = function (T) {
+window.Models3D = function (T, X = window.Matieres(T)) {
   const M = (color, o = {}) => new T.MeshStandardMaterial({ color, roughness: .85, ...o }), min = Math.min, max = Math.max, round = Math.round, PI = Math.PI;
-  const X = window.Matieres(T), TI = { ...X.tissu(), bumpScale: .7, roughness: 1 }, BO = { ...X.bois(), bumpScale: .35, roughness: .55 }, CR = { ...X.crepi(), bumpScale: .5 }, V2 = { side: T.DoubleSide, roughness: .62 }, FE = { ...X.feuillage(), alphaTest: .3, side: T.DoubleSide, roughness: .9 };
+  const TI = { ...X.tissu(), bumpScale: .7, roughness: 1 }, BO = { ...X.bois(), bumpScale: .35, roughness: .55 }, CR = { ...X.crepi(), bumpScale: .5 }, V2 = { side: T.DoubleSide, roughness: .62 }, FE = { ...X.feuillage(), alphaTest: .3, side: T.DoubleSide, roughness: .9 };
   const mat = {
     mur: M('#f5f3ee'), coupe: M('#1b2636'), bois: M('#c9a883', BO), bois2: M('#a5835f', BO), tissu: M('#8391a3', TI), tissu2: M('#7a889a', TI), lin: M('#efe9dc', TI), deco: M('#a8674a', TI),
     blanc: M('#fafaf8', { roughness: .14 }), eau: M('#bfe2f3', { roughness: .1 }), metal: M('#c6c9ce', { roughness: .24, metalness: .75 }), alu: M('#d3d5d8', { ...X.metalB(), roughness: .36, metalness: .45 }), noir: M('#23262b', { roughness: .42 }), ecran: M('#090b0f', { roughness: .08 }), plan: M('#ece9e4', { ...X.marbre(), roughness: .22 }), meuble: M('#f1efe9', { roughness: .48 }),

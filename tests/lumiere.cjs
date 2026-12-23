@@ -3,7 +3,7 @@ const {_electron}=require('playwright-core');const fs=require('fs'),os=require('
 const T=fs.mkdtempSync(path.join(os.tmpdir(),'kpl-')),SHOT=process.env.SHOTS||T;fs.mkdirSync(SHOT,{recursive:true});let bad=0;
 (async()=>{
  const a=await _electron.launch({executablePath:process.argv[2],args:[...process.argv.slice(3),'--no-sandbox','--enable-unsafe-swiftshader','--user-data-dir='+path.join(T,'ud')],timeout:60000});
- const p=await a.firstWindow();await p.waitForSelector('#ver:not(:empty)',{state:'attached',timeout:30000});p.setDefaultTimeout(60000);const err=[];p.on('pageerror',e=>err.push(e.message));p.on('console',m=>{if(m.type()=='error')err.push(m.text())});await p.waitForTimeout(800);
+ const p=await a.firstWindow();await p.waitForSelector('#ver:not(:empty)',{state:'attached',timeout:30000});p.setDefaultTimeout(60000);const err=[];p.on('pageerror',e=>err.push(e.message));p.on('console',m=>{if(m.type()=='error')err.push(m.text())});await p.waitForTimeout(800);await p.evaluate('window.kpShaders=1');
  const ev=f=>p.evaluate(f),ok=(n,c,x='')=>{if(!c)bad++;console.log(c?'OK ':'KO ',n,x)},D='View3D.debug',shot=async n=>{await p.waitForTimeout(400);await p.screenshot({path:path.join(SHOT,n+'.png')})},wait=async(x,s=150)=>{for(let i=0;i<s*5;i++){if(await ev(x))return true;await p.waitForTimeout(200)}return false};
  const done=`${D}.lu.plan&&${D}.lu.plan.levels.every(k=>k.key)&&!${D}.lu.busy&&${D}.lu.U.gOn.value>=1`;
  // une pièce avec baie au sud, une pièce aveugle, un mur bas sous un toit qui descend

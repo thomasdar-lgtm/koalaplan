@@ -43,7 +43,7 @@ with S() as p:
     g.wait_for_timeout(500)
     if W<=700:g.tap('#more');g.tap('#moreMenu [data-p="#metres"]')
     else:g.tap('#panel [data-a=metres]')
-    if not g.query_selector('.metre'):g.wait_for_timeout(700);g.query_selector('.metre') or (g.tap('#more') or g.tap('#moreMenu [data-p="#metres"]') if W<=700 else g.tap('#metres')) # un toucher suivant un glissement simulé est parfois perdu
+    if not g.query_selector('.metre'):g.wait_for_timeout(700);g.query_selector('.metre') or (g.tap('#more') or g.tap('#moreMenu [data-p="#metres"]') if W<=700 else g.tap('#panel [data-a=metres]')) # un toucher suivant un glissement simulé est parfois perdu
     g.wait_for_timeout(300);ok('métrés dans l’écran',ev("(()=>{const r=$('.metre>div').getBoundingClientRect(),b=$('.metre .mb');return r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight&&b.scrollWidth<=b.clientWidth})()"));g.screenshot(path=os.environ.get('SHOTS','/tmp')+'/metres1.png')
     g.tap('[data-x=csv]');g.wait_for_timeout(200);ok('tableau enregistré au doigt',ev('window.__exp&&__exp[1]')=='text/csv',ev('__exp'));g.tap('[data-x=pdf]');g.wait_for_timeout(200);ok('métrés imprimés',ev('window.__pdf&&__pdf[0]')=='Exemple - Métrés',ev('__pdf'))
     ev("$('.metre .mb').scrollTop=9999");g.wait_for_timeout(100);g.screenshot(path=os.environ.get('SHOTS','/tmp')+'/metres2.png');ok('retour : ferme les métrés',ev('back()') and not ev("!!$('.metre')"))
