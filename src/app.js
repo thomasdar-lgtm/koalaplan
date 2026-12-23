@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = '1.16.0';
+const APP_VERSION = '1.17.0';
 const G = window.Geo, FU = window.Furniture;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -32,7 +32,7 @@ function sanitize(o) {
   const d = blank();
   d.id = /^[\w-]{8,64}$/.test(o.id) ? o.id : newId(); if (o.cloud) d.cloud = true;
   d.name = String(o.name || 'Plan').slice(0, 120);
-  if (o.roof) d.roof = Roof.clean(o.roof); if (arr(o.roofs).length) d.roofs = o.roofs.slice(0, 5).map(Roof.clean); if (Roof.GROUNDS[o.site] && o.site !== 'neutre') d.site = o.site; if (Object.hasOwn(Styles.all, o.style) && o.style !== 'simple') d.style = o.style; if (Murs.clean(o.facade)) d.facade = Murs.clean(o.facade); const nord = Math.round(num(o.nord)) % 360; if (nord > 0) d.nord = nord;
+  if (o.roof) d.roof = Roof.clean(o.roof); if (arr(o.roofs).length) d.roofs = o.roofs.slice(0, 5).map(Roof.clean); if (Array.isArray(o.toits)) d.toits = o.toits.slice(0, 40).map(PansGeo.clean).filter(Boolean); if (Roof.GROUNDS[o.site] && o.site !== 'neutre') d.site = o.site; if (Object.hasOwn(Styles.all, o.style) && o.style !== 'simple') d.style = o.style; if (Murs.clean(o.facade)) d.facade = Murs.clean(o.facade); const nord = Math.round(num(o.nord)) % 360; if (nord > 0) d.nord = nord;
   Object.assign(d, sanLevel(o, num, pt, arr, tint));
   if (Array.isArray(o.lv) && o.lv.length > 1) {
     const cur = Math.max(0, Math.min(o.lv.length - 1, Math.round(num(o.cur)))), nm = (r, i) => String((r && r.name) || LVN(i)).slice(0, 40);
@@ -340,7 +340,7 @@ function overlay() {
     }
     s += `<circle cx="${cur.x}" cy="${cur.y}" r="${(cur.snap ? 7 : 3.5) / k}" fill="${cur.snap ? 'none' : SEL}" stroke="${cur.snap ? RED : SEL}" stroke-width="${lw}" pointer-events="none"/>`;
   }
-  return `<g id="ov">${s}${Multi.overlay()}</g>`;
+  return `<g id="ov">${s}${Multi.overlay()}${Toits.svg()}</g>`;
 }
 // distances de l'ouverture aux coins intérieurs du mur
 function wallEnds(w) {
@@ -641,6 +641,7 @@ function snapItem(i, p) { // dos contre le mur le plus proche
 const HINTS = {
   select: 'Cliquer pour sélectionner, glisser pour déplacer. Molette : zoom. Glisser dans le vide : se déplacer.',
   multi: 'Cliquer les éléments un par un, ou tracer un cadre autour. Glisser la sélection pour la déplacer.',
+  toit: 'Cliquer un toit, puis tirer ses bords pour le prolonger. Échap : désélectionner.',
   bouger: 'Glisser la pièce à sa nouvelle place. Échap : annuler.',
   mur: 'Cliquer le départ puis chaque angle, ou taper la longueur puis Entrée. Échap pour finir.',
   piece: 'Cliquer deux coins opposés, ou taper les dimensions intérieures (ex. 4x3,5) puis Entrée.',
@@ -653,13 +654,13 @@ function cancelDraw() { draft = null; typed = ''; place = null; }
 function chrome() {
   const f = $('#fin'), drawing = draft && draft.a && ['mur', 'piece', 'decoupe', 'cote'].includes(tool);
   f.hidden = !(touchUI && (drawing || place || tool === 'bouger')); f.textContent = tool === 'mur' && drawing ? 'Terminer le mur' : 'Annuler';
-  const many = Multi.isOn() || tool === 'multi', s = phone() && (many ? sheetOpen : tool !== 'bouger' && (sel || sheetOpen)); document.body.classList.toggle('sheet', !!s); $('#sheetb').hidden = !phone() || !!place || tool !== 'select' && tool !== 'multi'; $('#sheetb').textContent = Multi.isOn() ? Multi.sum(Multi.count(), 'élément', 'éléments') + ' : actions' : tool === 'multi' ? 'Options' : 'Meubles';
+  const many = Multi.isOn() || tool === 'multi', s = phone() && (tool === 'toit' ? sheetOpen : many ? sheetOpen : tool !== 'bouger' && (sel || sheetOpen)); document.body.classList.toggle('sheet', !!s); $('#sheetb').hidden = !phone() || !!place || tool !== 'select' && tool !== 'multi' && tool !== 'toit'; $('#sheetb').textContent = tool === 'toit' ? 'Réglages du toit' : Multi.isOn() ? Multi.sum(Multi.count(), 'élément', 'éléments') + ' : actions' : tool === 'multi' ? 'Options' : 'Meubles';
 }
 let sheetOpen = false;
 function setTool(t) {
-  const was = tool; cancelDraw(); tool = t; if (t === 'multi') { sheetOpen = false; if (sel && sel.k === 'room') sel = null; if (sel && !Multi.isOn()) sel = { k: 'multi', list: Multi.list() }; } else if (t !== 'select') sel = null; else if (was === 'multi' && Multi.isOn()) Multi.pick(Multi.list());
+  const was = tool; cancelDraw(); if (t !== tool || t === 'toit') Toits.reset(); tool = t; if (t === 'multi') { sheetOpen = false; if (sel && sel.k === 'room') sel = null; if (sel && !Multi.isOn()) sel = { k: 'multi', list: Multi.list() }; } else if (t !== 'select') sel = null; else if (was === 'multi' && Multi.isOn()) Multi.pick(Multi.list());
   document.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === t));
-  $('#hint').textContent = touchUI ? HINTS[t].replace(/Cliquer/g, 'Toucher').replace(/cliquer/g, 'toucher').replace('Molette : zoom.', 'Deux doigts : zoom.').replace(' Échap pour finir.', '').replace('Échap : annuler.', '').replace(' R : tourner.', '') : HINTS[t]; svg.style.cursor = t === 'select' || t === 'multi' ? 'default' : t === 'bouger' ? 'move' : 'crosshair'; render(); panel();
+  $('#hint').textContent = touchUI ? HINTS[t].replace(/Cliquer/g, 'Toucher').replace(/cliquer/g, 'toucher').replace('Molette : zoom.', 'Deux doigts : zoom.').replace(' Échap pour finir.', '').replace('Échap : annuler.', '').replace(' R : tourner.', '') : HINTS[t]; svg.style.cursor = t === 'select' || t === 'multi' || t === 'toit' ? 'default' : t === 'bouger' ? 'move' : 'crosshair'; render(); panel();
 }
 function hud() {
   const h = $('#hud'); let t = '';
@@ -738,6 +739,7 @@ svg.addEventListener('pointerdown', e => { fingers.set(e.pointerId, { x: e.clien
   if (e.button === 2) { if (draft || place) { cancelDraw(); if (tool === 'meuble') setTool('select'); render(); } else drag = { mode: 'pan', sx: e.clientX, sy: e.clientY, v: { ...view } }; return; }
   if (e.button) return;
   if (place) { cur = p; snapItem(place, p); const o = { ...place, id: nid() }; delete o.man; doc.items.push(o); setTool('select'); sel = { k: 'items', id: o.id }; commit(); return; }
+  if (tool === 'toit') { const h = e.target.closest('[data-k=handle]'), d = Toits.down(p, h && h.dataset.id); drag = d && d.mode === 'pan' ? { mode: 'pan', sx: e.clientX, sy: e.clientY, v: { ...view } } : d; render(); panel(); return; }
   if (['mur', 'piece', 'decoupe', 'cote'].includes(tool)) {
     cur = snap(p, draft && draft.a, tool === 'cote');
     if (!draft || !draft.a) { draft = { a: { x: cur.x, y: cur.y } }; drag = { mode: 'draw', sx: e.clientX, sy: e.clientY }; render(); } else finishSegment(cur);
@@ -784,6 +786,7 @@ svg.addEventListener('pointermove', e => {
     if (!drag.on && !drag.p1 && G.dist(p, drag.p0) * view.k < (touchUI ? 8 : 4)) return;
     if (drag.mode === 'box') drag.p1 = p; else { drag.on = true; Multi.drag(drag, p); } render(); return;
   }
+  if (drag && drag.mode === 'toit') { if (!drag.on && G.dist(p, drag.p0) * view.k < (touchUI ? 8 : 4)) return; drag.on = true; Toits.drag(drag, p); render(); return; }
   if (drag && (drag.mode === 'move' || drag.mode === 'handle')) { if (!drag.on && G.dist(p, drag.p0) * view.k < 4) return; drag.on = true; doDrag(p); cache = null; render(); return; }
   if (tool === 'gomme') {
     cur = p;
@@ -824,7 +827,7 @@ svg.addEventListener('pointerup', e => {
   if (d.mode === 'draw') { if (draft && draft.a && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 14) finishSegment(snap(toWorld(e), draft.a, tool === 'cote')); return; }
   if (d.mode === 'box' && d.p1) { Multi.boxEnd(d); return; }
   if (!d.on && d.click) { d.click(); return; }
-  if (d.on) { Multi.drop(d); doc.walls = doc.walls.filter(w => G.len(w) >= 1); doc.openings = doc.openings.filter(wallOf); commit(); }
+  if (d.mode === 'toit') { if (d.on) commit(); return; } if (d.on) { Multi.drop(d); doc.walls = doc.walls.filter(w => G.len(w) >= 1); doc.openings = doc.openings.filter(wallOf); commit(); }
 });
 svg.addEventListener('pointercancel', e => { if (lift(e)) return; const d = drag; drag = null; if (d && d.on) { Multi.drop(d); commit(); } else render(); });
 svg.addEventListener('pointerleave', () => { if (!drag) Multi.setMouse(null); if (!drag && !(draft && draft.a)) { cur = null; if (draft) draft = null; render(); } });
@@ -852,13 +855,13 @@ window.addEventListener('keydown', e => {
     if (e.key === 'Enter') { e.preventDefault(); if (typed) enterTyped(); else { draft = null; render(); } return; }
   }
   if (e.code === 'Space') { e.preventDefault(); space = true; return; }
-  if (e.key === 'Escape') { closeMenu(); if (typed) { typed = ''; render(); } else if (draft && draft.a) { draft = null; render(); } else { sel = null; setTool('select'); } return; }
-  if (e.key === 'Delete' || e.key === 'Backspace') { del(); return; }
+  if (e.key === 'Escape') { closeMenu(); if (typed) { typed = ''; render(); } else if (draft && draft.a) { draft = null; render(); } else if (tool === 'toit' && (Toits.sel >= 0 || Toits.adding)) { Toits.reset(); render(); panel(); } else { sel = null; setTool('select'); } return; }
+  if (e.key === 'Delete' || e.key === 'Backspace') { if (tool === 'toit') Toits.del(); else del(); return; }
   const o = selObj(), ar = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
   if (ar && Multi.isOn()) { e.preventDefault(); const s = e.shiftKey ? 10 : 1; Multi.nudge(ar[0] * s, ar[1] * s); return; }
   if (ar && o && (sel.k === 'items' || sel.k === 'texts')) { e.preventDefault(); const s = e.shiftKey ? 10 : 1; o.x += ar[0] * s; o.y += ar[1] * s; commit(); return; }
   if (key === 'r') rotate90();
-  const t = { v: 'select', s: 'multi', m: 'mur', p: 'piece', d: 'decoupe', g: 'gomme', o: 'porte', f: 'fenetre', c: 'cote', t: 'texte' }[key]; if (t) setTool(t);
+  const t = { v: 'select', s: 'multi', m: 'mur', p: 'piece', d: 'decoupe', g: 'gomme', o: 'porte', f: 'fenetre', c: 'cote', t: 'texte', h: 'toit' }[key]; if (t) setTool(t);
   if (key === '0') fit();
 });
 
@@ -889,7 +892,7 @@ function alignUI(w) {
 function panel() {
   const o = selObj(), r = selRoom(), el = $('#panel'), top = el.scrollTop; let h = '';
   const thick = v => `<p class="l">Épaisseur</p>` + seg('t', [[20, '20 cm'], [30, '30 cm'], [10, '10 cm'], [7, '7 cm']], v);
-  if (Multi.isOn() || tool === 'multi' || tool === 'bouger') h = Multi.panelHTML();
+  if (tool === 'toit') h = Toits.panel(); else if (Multi.isOn() || tool === 'multi' || tool === 'bouger') h = Multi.panelHTML();
   else if (tool === 'mur' || tool === 'piece') h = `<h2>${tool === 'mur' ? 'Mur' : 'Pièce'}</h2>${thick(wallT)}${fld('Autre épaisseur', 'wallT', cmv(wallT))}<p class="n">20 cm et plus pour l’extérieur, 7 ou 10 cm pour une cloison.</p>`;
   else if (tool === 'porte' || tool === 'fenetre') { const D = tool === 'porte'; h = `<h2>${D ? 'Porte' : 'Fenêtre'}</h2>` + seg('kind', Object.entries(OPEN).filter(([k]) => (k === 'fenetre' || k === 'baie') !== D).map(([k, v]) => [k, v.name]), D ? doorKind : winKind); }
   else if (tool === 'gomme') h = '<h2>Gomme</h2><p class="n"><b>Clic</b> : retire le pan de mur en rouge, entre deux croisements.</p><p class="n"><b>Glisser</b> le long du mur : retire seulement la longueur choisie.</p><p class="n">Les portes et fenêtres de la partie retirée disparaissent aussi.</p>';
@@ -915,6 +918,7 @@ function panel() {
 }
 $('#panel').addEventListener('change', e => {
   const f = e.target.dataset.f; if (!f) return;
+  if (tool === 'toit') { Toits.field(f, parseFloat(e.target.value.replace(',', '.'))); return; }
   const o = selObj(), r = selRoom(), raw = e.target.value, v = parseFloat(raw.replace(',', '.')), ok = v > 0 && v <= 10000;
   if (f === 'name' && r) { setName(r, { name: raw.trim() }); return; }
   if (f === 'lvname' && doc.lv) { doc.lv[doc.cur].name = raw.trim().slice(0, 40) || LVN(doc.cur); commit(); return; }
@@ -936,7 +940,7 @@ function setName(r, ch) {
   Object.assign(n, ch); commit();
 }
 $('#panel').addEventListener('click', e => {
-  const b = e.target.closest('button,tr[data-room]'); if (!b) return; const d = b.dataset, o = selObj(), r = selRoom();
+  const b = e.target.closest('button,tr[data-room]'); if (!b) return; const d = b.dataset, o = selObj(), r = selRoom(); if (tool === 'toit' && Toits.click(d)) return;
   if (d.room) { sel = { k: 'room', p: { ...geo().rooms[+d.room].label } }; render(); panel(); }
   if (d.add) { sheetOpen = false; const f = FU.all[d.add]; setTool('meuble'); place = { type: d.add, x: 1e5, y: 1e5, w: f.w, h: f.h, rot: 0, flip: false, label: '' }; cur = null; panel(); }
   if (d.cat) { libCat = d.cat; libQ = ''; panel(); }

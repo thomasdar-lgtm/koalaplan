@@ -89,4 +89,8 @@ self.BakeCore = function BakeCore() {
   }
   return { tree, probe, run };
 };
-if (typeof document === 'undefined' && typeof self !== 'undefined' && self.postMessage) self.onmessage = e => { let l = 0; const r = self.BakeCore().run(e.data, p => { const t = Date.now(); if (t - l > 120) { l = t; self.postMessage({ p }); } }); self.postMessage({ r }, [r.E.buffer, r.P.buffer]); };
+// Dans un worker. En qualité fine, un premier résultat léger est envoyé avant le calcul complet.
+if (typeof document === 'undefined' && typeof self !== 'undefined' && self.postMessage) self.onmessage = e => {
+  const I = e.data; let l = 0; const say = (a, b) => p => { const t = Date.now(); if (t - l > 120) { l = t; self.postMessage({ p: a + (b - a) * p }); } }, send = (k, r) => self.postMessage({ [k]: r }, [r.E.buffer, r.P.buffer]);
+  if (I.fine) send('draft', self.BakeCore().run({ ...I, rays: 48, grid: 3, smooth: 3 }, say(0, .2))); send('r', self.BakeCore().run(I, say(I.fine ? .2 : 0, 1)));
+};
