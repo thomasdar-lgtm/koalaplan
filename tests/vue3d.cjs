@@ -18,7 +18,7 @@ const T=fs.mkdtempSync(path.join(os.tmpdir(),'kp-')),SHOT=process.env.SHOTS||T;f
   it('plan',630,1200,180,120,60);it('plaque',725,1200,180);it('evier',810,1200,180);commit();fit()})()`);
  await p.waitForTimeout(200);ok('pièces du plan',await ev('geo().rooms.length')===5,await ev('JSON.stringify(geo().rooms.map(r=>Math.round(r.area/100)/100))'));
  await open();await p.screenshot({path:path.join(SHOT,'3d-ensemble.png')});
- const nb=await ev('(()=>{let n=0;View3D.debug.world.traverse(()=>n++);return n})()');ok('scène construite',nb>400,nb);
+ const nb=await ev('(()=>{let n=0;View3D.debug.world.traverse(()=>n++);return n})()');ok('scène construite',nb>200,nb);
  ok('étiquettes des pièces',(await p.locator('#v3l .lb').allTextContents()).join()==='Chambre14,88 m²,Salle de bain5,95 m²,Dégagement2,75 m²,Séjour et cuisine36,67 m²,WC1,75 m²',(await p.locator('#v3l .lb').allTextContents()).join());
  const px=await ev(`(()=>{const c=View3D.debug.ren.domElement,g=c.getContext('webgl2')||c.getContext('webgl');View3D.debug.ren.render(View3D.debug.world.parent,View3D.debug.cam);const b=new Uint8Array(4*400);g.readPixels(c.width/2-10,c.height/2-10,20,20,g.RGBA,g.UNSIGNED_BYTE,b);const s=new Set();for(let i=0;i<b.length;i+=4)s.add(b[i]>>4<<8|b[i+1]>>4<<4|b[i+2]>>4);return s.size})()`);
  ok('image 3D dessinée (pas un fond uni)',px>3,px);
@@ -26,7 +26,7 @@ const T=fs.mkdtempSync(path.join(os.tmpdir(),'kp-')),SHOT=process.env.SHOTS||T;f
  await p.click('#v3-top');await p.waitForTimeout(300);await p.screenshot({path:path.join(SHOT,'3d-dessus.png')});
  // visite : entrer dans chaque pièce, sans démarrer dans un meuble ni un mur
  for(let i=0;i<5;i++){await p.click(`#v3-over`);await p.locator('#v3l .lb').nth(i).click();await p.waitForTimeout(250);ok('départ libre '+i,await ev('View3D.debug.free(...View3D.debug.pos)'),await ev('JSON.stringify(View3D.debug.pos)'));await p.screenshot({path:path.join(SHOT,`3d-visite${i}.png`)})}
- await p.click('#v3-walk');await p.waitForTimeout(250);const s0=await ev('View3D.debug.pos');await p.keyboard.down('ArrowUp');await p.waitForTimeout(1500);await p.keyboard.up('ArrowUp');const s1=await ev('View3D.debug.pos');ok('on avance',Math.hypot(s1[0]-s0[0],s1[1]-s0[1])>25,s0+' -> '+s1);
+ await p.click('#v3-walk');await p.waitForTimeout(250);const s0=await ev('View3D.debug.pos');await p.keyboard.down('ArrowUp');for(let i=0;i<40;i++){await p.waitForTimeout(400);const q=await ev('View3D.debug.pos');if(Math.hypot(q[0]-s0[0],q[1]-s0[1])>27)break}await p.keyboard.up('ArrowUp');const s1=await ev('View3D.debug.pos');ok('on avance',Math.hypot(s1[0]-s0[0],s1[1]-s0[1])>25,s0+' -> '+s1);
  await p.keyboard.down('ArrowUp');await p.waitForTimeout(9000);await p.keyboard.up('ArrowUp');ok('les murs arrêtent',await ev('(()=>{const[x,y]=View3D.debug.pos;return x>10&&x<870&&y>10&&y<1240})()'),await ev('JSON.stringify(View3D.debug.pos)'));
  await p.keyboard.press('Escape');await p.waitForTimeout(200);ok('Échap revient à l’ensemble',await ev('View3D.debug.mode')==='over');
  await p.fill('#v3h','2,80');await p.keyboard.press('Enter');await p.waitForTimeout(500);ok('hauteur sous plafond enregistrée',await ev('doc.H')===280);

@@ -1,8 +1,8 @@
 /* Couleurs des meubles : tissu, bois et façades, enregistrées dans items[].col = { t, b, f }. Sans choix, rien n'est enregistré. */
 const Couleurs = (() => {
   const PAL = {
-    t: { bleu: ['Bleu', '#8fa6c8'], creme: ['Crème', '#ece3d2'], beige: ['Beige', '#cdb998'], gris: ['Gris', '#a7abb2'], anthracite: ['Anthracite', '#4a4f58'], nuit: ['Bleu nuit', '#34496b'], sauge: ['Sauge', '#9db08f'], sapin: ['Vert sapin', '#3f6250'], moutarde: ['Moutarde', '#d3a33f'], terre: ['Terracotta', '#c1714f'], bordeaux: ['Bordeaux', '#7f3643'], rose: ['Rose', '#dba9a3'] },
-    b: { clair: ['Chêne clair', '#d9b88a'], chene: ['Chêne', '#bd9159'], noyer: ['Noyer', '#855a39'], wenge: ['Wengé', '#4e392c'], blanc: ['Blanc', '#f4f2ed'], gris: ['Gris', '#aba8a2'], noir: ['Noir', '#303236'] },
+    t: { bleu: ['Bleu gris', '#8391a3'], creme: ['Crème', '#ece3d2'], beige: ['Beige', '#cdb998'], gris: ['Gris', '#a7abb2'], anthracite: ['Anthracite', '#4a4f58'], nuit: ['Bleu nuit', '#34496b'], sauge: ['Sauge', '#9db08f'], sapin: ['Vert sapin', '#3f6250'], moutarde: ['Moutarde', '#d3a33f'], terre: ['Terracotta', '#c1714f'], bordeaux: ['Bordeaux', '#7f3643'], rose: ['Rose', '#dba9a3'] },
+    b: { clair: ['Chêne clair', '#c9a883'], chene: ['Chêne', '#bd9159'], noyer: ['Noyer', '#855a39'], wenge: ['Wengé', '#4e392c'], blanc: ['Blanc', '#f4f2ed'], gris: ['Gris', '#aba8a2'], noir: ['Noir', '#303236'] },
     f: { blanc: ['Blanc', '#f1efe9'], beige: ['Beige', '#d8c9b0'], gris: ['Gris', '#a9adb2'], anthracite: ['Anthracite', '#474c54'], sauge: ['Sauge', '#a3b395'], nuit: ['Bleu nuit', '#2f4362'], bois: ['Bois', '#c99f6b'], noir: ['Noir', '#2b2d31'] }
   };
   const DEF = { t: 'bleu', b: 'clair', f: 'blanc' }, NAME = { t: 'Couleur du tissu', b: 'Bois', f: 'Façades' }, TAPIS = ['tapis', 'tapisrond'];
@@ -22,7 +22,7 @@ const Couleurs = (() => {
     if (c.t) put('t', TAPIS.includes(i.type) ? 'rs' : 'fb', TAPIS.includes(i.type) ? 'rs2' : 'fb2', TAPIS.includes(i.type) ? 'rss' : 'fs'); if (c.b) put('b', 'wd', 'wd2', 'ws'); return v.length ? ` style="${v.join(';')}"` : '';
   }
   // teinte à donner à chaque matière du modèle 3D
-  function mats(i) { const c = i.col, o = {}; if (!c) return null; if (c.t) { const [a, b] = tone('t', c.t); if (TAPIS.includes(i.type)) o.rose = a; else { o.tissu = a; o.tissu2 = b; } } if (c.b) { const [a, b] = tone('b', c.b); o.bois = a; o.bois2 = b; } if (c.f) o.meuble = tone('f', c.f)[0]; return o; }
+  function mats(i) { const c = i.col, o = {}; if (!c) return null; if (c.t) { const [a] = tone('t', c.t); if (TAPIS.includes(i.type)) o.rose = a; else { o.tissu = a; o.tissu2 = dark(a, .07); if (i.type === 'voiture') { delete o.tissu; delete o.tissu2; o.carros = a; } } } if (c.b) { const [a, b] = tone('b', c.b); o.bois = a; o.bois2 = b; } if (c.f) o.meuble = tone('f', c.f)[0]; return o; }
   // réglage pour un ou plusieurs meubles
   function html(items) {
     return ['t', 'b', 'f'].map(k => { const L = items.filter(i => has[k].has(i.type)); if (!L.length) return ''; const rug = L.every(i => TAPIS.includes(i.type)), cur = new Set(L.map(i => (i.col && i.col[k]) || (TAPIS.includes(i.type) ? '' : DEF[k]))), one = cur.size === 1 ? [...cur][0] : '';

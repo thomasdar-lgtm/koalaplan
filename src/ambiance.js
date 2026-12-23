@@ -31,19 +31,21 @@ gl_FragColor=vec4(c,1.);
   /* ----- Matières des murs : une image pour la couleur, une en gris pour le relief ----- */
   const cache = {}, N = 512;
   function pics(kind) {
+    if (kind === 'peint') { const c = mod.X.crepi(); return { map: c.map, bump: c.bumpMap }; }
     const mk = () => { const c = document.createElement('canvas'); c.width = c.height = N; return [c, c.getContext('2d')]; }, [c, g] = mk(), [e, b] = mk(); let s = 5; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647, grey = v => `rgb(${v | 0},${v | 0},${v | 0})`;
     const fill = (x, y, w, h, col, r) => { g.fillStyle = col; g.fillRect(x, y, w, h); b.fillStyle = grey(r); b.fillRect(x, y, w, h); }, specks = (n, a, z) => { for (let i = 0; i < n; i++) { const x = rnd() * N, y = rnd() * N, w = 1 + rnd() * z, v = rnd() > .5; g.fillStyle = v ? `rgba(255,255,255,${a})` : `rgba(40,35,30,${a})`; g.fillRect(x, y, w, w); b.fillStyle = v ? 'rgba(255,255,255,.12)' : 'rgba(0,0,0,.12)'; b.fillRect(x, y, w, w); } };
-    if (kind === 'peint') { fill(0, 0, N, N, '#fff', 128); specks(5200, .035, 4); }
     if (kind === 'metro') { fill(0, 0, N, N, '#c9ccce', 60); for (let r = 0; r < 8; r++) for (let i = -1; i < 4; i++) { const x = i * 128 + (r % 2 ? 64 : 0) + 2, y = r * 64 + 2, k = 243 + rnd() * 12; fill(x, y, 124, 60, grey(k), 200); } }
     if (kind === 'brique') { fill(0, 0, N, N, '#cbbfae', 70); specks(2500, .10, 3); for (let r = 0; r < 8; r++) for (let i = -1; i < 3; i++) { const x = i * 171 + (r % 2 ? 85 : 0) + 4, y = r * 64 + 4; fill(x, y, 163, 56, `hsl(${11 + rnd() * 9} ${30 + rnd() * 14}% ${44 + rnd() * 11}%)`, 185 + rnd() * 30); } specks(3500, .07, 4); }
     if (kind === 'lambris') for (let i = 0; i < 6; i++) { const w = N / 6, x = i * w, l = 57 + rnd() * 10; fill(x, 0, w, N, `hsl(${29 + rnd() * 5} ${40 + rnd() * 9}% ${l}%)`, 200); for (let k = 0; k < 9; k++) { const v = x + 6 + rnd() * (w - 12); g.strokeStyle = `rgba(95,55,20,${.08 + rnd() * .12})`; g.lineWidth = 1 + rnd() * 2; g.beginPath(); g.moveTo(v, 0); g.bezierCurveTo(v + 9 * (rnd() - .5), 170, v + 9 * (rnd() - .5), 340, v, N); g.stroke(); } fill(x, 0, 4, N, 'rgba(50,28,8,.75)', 30); }
     if (kind === 'pierre') { fill(0, 0, N, N, '#a99f90', 60); for (let r = 0, y = 0; r < 7; r++) { const h = [70, 86, 60, 78, 66, 84, 68][r], off = rnd() * 90, W = []; let x = 0; while (x < N - 60) { const w = Math.min(N - x, 80 + rnd() * 90); W.push([x, w]); x += w; } if (x < N) W[W.length - 1][1] += N - x; for (const [a, w] of W) { const col = `hsl(${34 + rnd() * 10} ${14 + rnd() * 16}% ${62 + rnd() * 18}%)`, z = 170 + rnd() * 60; for (const q of [-N, 0]) { g.fillStyle = col; b.fillStyle = grey(z); for (const t of [g, b]) { t.beginPath(); t.roundRect(a + off + q + 4, y + 4, w - 8, h - 8, 12); t.fill(); } } } y += h; } specks(6000, .06, 5); }
     if (kind === 'beton') { fill(0, 0, N, N, '#b9bcbf', 128); for (let i = 0; i < 60; i++) { const x = rnd() * N, y = rnd() * N, r = 30 + rnd() * 90, q = g.createRadialGradient(x, y, 0, x, y, r), v = rnd() > .5 ? '255,255,255' : '60,65,70'; q.addColorStop(0, `rgba(${v},.07)`); q.addColorStop(1, `rgba(${v},0)`); g.fillStyle = q; g.fillRect(x - r, y - r, 2 * r, 2 * r); } specks(4000, .05, 3); for (const y of [0, 256]) fill(0, y, N, 3, 'rgba(70,74,78,.5)', 60); fill(0, 0, 3, N, 'rgba(70,74,78,.5)', 60); }
+    const age = { brique: [.34, .9], pierre: [.3, 1], lambris: [.1, .2], beton: [.16, .5] }[kind]; if (age) mod.X.patine(c, e, ...age);
     const k = { peint: 150, metro: 40, brique: 66, lambris: 84, pierre: 190, beton: 240 }[kind], t = x => { const q = new T.CanvasTexture(x); q.wrapS = q.wrapT = T.RepeatWrapping; q.repeat.set(1 / k, 1 / k); q.anisotropy = 8; return q; }, map = t(c); map.colorSpace = T.SRGBColorSpace; return { map, bump: t(e) };
   }
+  const nu = () => cache.nu || (cache.nu = mod.M('#f5f3ee', { map: pics('peint').map, bumpMap: pics('peint').bump, bumpScale: .55, roughness: .92 }));
   function wallMat(w) {
     const k = w.m + (w.c || ''); if (cache[k]) return cache[k]; const p = cache['_' + w.m] || (cache['_' + w.m] = pics(w.m)), tint = w.m === 'peint' || w.m === 'metro';
-    return (cache[k] = mod.M(tint ? Murs.COL[w.c][1] : '#ffffff', { map: p.map, bumpMap: p.bump, bumpScale: { peint: .25, metro: .8, brique: 2.2, lambris: 1.6, pierre: 3.2, beton: .5 }[w.m], roughness: w.m === 'metro' ? .22 : w.m === 'lambris' ? .7 : .92 }));
+    return (cache[k] = mod.M(tint ? Murs.COL[w.c][1] : '#ffffff', { map: p.map, bumpMap: p.bump, bumpScale: { peint: .55, metro: .8, brique: 2.2, lambris: 1.6, pierre: 3.2, beton: .5 }[w.m], roughness: w.m === 'metro' ? .22 : w.m === 'lambris' ? .7 : .92 }));
   }
 
   /* ----- Faces visibles des murs, avec leurs ouvertures -----
@@ -84,14 +86,14 @@ gl_FragColor=vec4(c,1.);
     const by = new Map(), base = [], ao = [], ac = [], dark = (Q, A) => { const [a, b, c, d] = Q, [i, j, k, l] = A; ao.push(...a, ...b, ...c, ...a, ...c, ...d); for (const x of [i, j, k, i, k, l]) ac.push(1, 1, 1, x); };
     for (const f of F) {
       const w = f.room ? Murs.clean((nameOf(f.room) || {}).mur) : facade, P = panels(f, top); f.mur = w;
-      const lm = gi && gi(f, P); if (w || lm) { const k = w ? w.m + (w.c || '') : 'nu', o = by.get(k) || by.set(k, { w, v: [], u: [], l: [] }).get(k), off = f.a.x * f.d.x + f.a.y * f.d.y; for (let [a, b, c, d] of P) { if (a < .1 && !f.in0) a -= .4; if (b > f.l - .1 && !f.in1) b += .4; if (!f.room && c < .1) c = -low; tris(o.v, V(f, a, c, .4), V(f, b, c, .4), V(f, b, d, .4), V(f, a, d, .4)); const x = off + a, y = off + b; o.u.push(x, c, y, c, y, d, x, c, y, d, x, d); for (const [s, h] of [[a, c], [b, c], [b, d], [a, c], [b, d], [a, d]]) if (lm) { const t = lm(s, h); o.l.push(t[0], t[1], 0, 2); } else o.l.push(0, 0, 0, 1); } }
+      const lm = gi && gi(f, P); if (w || lm || f.room || walk) { const k = w ? w.m + (w.c || '') : 'nu', o = by.get(k) || by.set(k, { w, v: [], u: [], l: [] }).get(k), off = f.a.x * f.d.x + f.a.y * f.d.y; for (let [a, b, c, d] of P) { if (a < .1 && !f.in0) a -= .4; if (b > f.l - .1 && !f.in1) b += .4; if (!f.room && c < .1) c = -low; tris(o.v, V(f, a, c, .4), V(f, b, c, .4), V(f, b, d, .4), V(f, a, d, .4)); const x = off + a, y = off + b; o.u.push(x, c, y, c, y, d, x, c, y, d, x, d); for (const [s, h] of [[a, c], [b, c], [b, d], [a, c], [b, d], [a, d]]) if (lm) { const t = lm(s, h); o.l.push(t[0], t[1], 0, 2); } else o.l.push(0, 0, 0, 1); } }
       if (f.room && plinth(f.room)) for (const [a, b, c, d] of P) if (c < .1 && d > 9) { tris(base, V(f, a, 0, 1.3), V(f, b, 0, 1.3), V(f, b, 8, 1.3), V(f, a, 8, 1.3)); tris(base, V(f, a, 8, 1.3), V(f, b, 8, 1.3), V(f, b, 8, 0), V(f, a, 8, 0)); }
       if (!f.room) { if (!low) for (const [a, b, c, d] of P) if (c < .1) dark([V(f, a, 0, .8), V(f, b, 0, .8), V(f, b, Math.min(45, d), .8), V(f, a, Math.min(45, d), .8)], [.2, .2, 0, 0]); continue; }
       const z = Math.min(34, top);
       for (const [a, b, c, d] of P) { if (c < .1) dark([V(f, a, 0, .8), V(f, b, 0, .8), V(f, b, Math.min(z, d), .8), V(f, a, Math.min(z, d), .8)], [.2, .2, 0, 0]); if (walk && d > H - 1) { const e = Math.max(c, H - 38); dark([V(f, a, H, .8), V(f, b, H, .8), V(f, b, e, .8), V(f, a, e, .8)], [.2, .2, 0, 0]); } }
       if (!f.stub) { const s0 = f.ops.length ? f.ops[0][0] : f.l, s1 = f.ops.length ? f.l - f.ops[f.ops.length - 1][1] : f.l, e0 = Math.min(30, s0, f.l / 2), e1 = Math.min(30, s1, f.l / 2); const cap = s => f.lows.reduce((t, [p, q, h]) => (s > p && s < q ? Math.min(t, h) : t), top), c0 = cap(1), c1 = cap(f.l - 1); if (f.in0 && e0 > 2) dark([V(f, 0, 0, .9), V(f, 0, c0, .9), V(f, e0, c0, .9), V(f, e0, 0, .9)], [.17, .17, 0, 0]); if (f.in1 && e1 > 2) dark([V(f, f.l, 0, .9), V(f, f.l, c1, .9), V(f, f.l - e1, c1, .9), V(f, f.l - e1, 0, .9)], [.17, .17, 0, 0]); }
     }
-    for (const { w, v, u, l } of by.values()) { const o = mesh(p, v, w ? wallMat(w) : mod.mat.mur, u); if (gi) o.geometry.setAttribute('gi', new T.Float32BufferAttribute(l, 4)); o.receiveShadow = true; o.name = 'peau'; }
+    for (const { w, v, u, l } of by.values()) { const o = mesh(p, v, w ? wallMat(w) : nu(), u); if (gi) o.geometry.setAttribute('gi', new T.Float32BufferAttribute(l, 4)); o.receiveShadow = true; o.name = 'peau'; }
     if (base.length) { const o = mesh(p, base, mod.mat.porte); o.receiveShadow = true; o.name = 'plinthe'; }
     // anneau sombre au sol (et au plafond) le long des murs
     const ring = (P, h, k, W) => { const n = P.length, D = P.map((a, i) => G.dirOf(a, P[(i + 1) % n])), I = P.map((a, i) => { const c = D[(i + n - 1) % n], d = D[i], z = Math.max(.35, 1 + G.dot(c, d)); return { x: a.x + (-c.y - d.y) / z * W, y: a.y + (c.x + d.x) / z * W }; }); P.forEach((a, i) => { const j = (i + 1) % n, b = P[j]; dark([[a.x, h, a.y], [b.x, h, b.y], [I[j].x, h, I[j].y], [I[i].x, h, I[i].y]], [k, k, 0, 0]); }); };
@@ -107,5 +109,5 @@ gl_FragColor=vec4(c,1.);
   }
   const plane = new T.PlaneGeometry(1, 1);
   function under(o, w, h) { const m = new T.Mesh(plane.clone(), blobMat()); m.scale.set(w + 22, h + 22, 1); m.rotation.x = -Math.PI / 2; m.position.y = 1.1; m.renderOrder = 1; m.userData.soft = true; m.name = 'ombre'; o.add(m); }
-  return { wallMat, SEASON, hours, sunAt, light, sky, setSky, faces, panels, dress, under };
+  return { nu, wallMat, SEASON, hours, sunAt, light, sky, setSky, faces, panels, dress, under };
 };

@@ -1,0 +1,12 @@
+// Modèles 3D : chaque meuble du catalogue se construit, sans valeur folle, à sa place et sans être trop lourd. usage : node tests/modeles.cjs <exécutable> [appli]
+const {_electron}=require('playwright-core');const fs=require('fs'),os=require('os'),path=require('path');const T=fs.mkdtempSync(path.join(os.tmpdir(),'kpo-'));let bad=0;
+(async()=>{
+ const a=await _electron.launch({executablePath:process.argv[2],args:[...process.argv.slice(3),'--no-sandbox','--enable-unsafe-swiftshader','--user-data-dir='+path.join(T,'ud')],timeout:60000});
+ const p=await a.firstWindow();await p.waitForSelector('#ver:not(:empty)',{state:'attached',timeout:30000});p.setDefaultTimeout(60000);const err=[];p.on('pageerror',e=>err.push(e.message));p.on('console',m=>{if(m.type()=='error')err.push(m.text())});await p.waitForTimeout(800);
+ const ok=(n,c,x='')=>{if(!c)bad++;console.log(c?'OK ':'KO ',n,x)};await p.click('#ex');await p.click('#v3d');await p.waitForSelector('#v3x',{state:'hidden'});await p.waitForTimeout(400);
+ const r=await p.evaluate(()=>{const {T,mod}=View3D.debug,out={n:0,rate:[],folle:[],hors:[],lourd:[],manque:[]};for(const k of Object.keys(FU.all)){if(!mod.F[k]){out.manque.push(k);continue}const f=FU.all[k];for(const q of [1,.7,1.6]){const w=f.w*q,h=f.h*(q===1?1:2-q*.8),G=new T.Group();try{mod.F[k](G,w,h,250,250)}catch(e){out.rate.push(k+' '+e.message);break}
+  G.updateMatrixWorld(true);const v=new T.Vector3();let n=0,M=0,nan=false;G.traverse(o=>{if(!o.isMesh)return;const g=o.geometry,A=g.attributes.position;n+=(g.index?g.index.count:A.count)/3;for(let i=0;i<A.count;i++){v.fromBufferAttribute(A,i).applyMatrix4(o.matrixWorld);if(!(Math.abs(v.x)<5e3&&Math.abs(v.y)<5e3&&Math.abs(v.z)<5e3)){nan=true;break}M=Math.max(M,Math.abs(v.x)-w/2,-v.z,v.z-h)}});if(nan)out.folle.push(k+' ×'+q);if(M>130)out.hors.push(k+' ×'+q+' '+M.toFixed(0));if(n>30000)out.lourd.push(k+' '+n);out.n++;G.traverse(o=>o.geometry&&o.geometry.dispose())}}return out});
+ ok('tous les meubles ont un modèle',r.manque.length===0,r.manque.join());ok('modèles construits',r.rate.length===0&&r.n>200,r.n+' '+r.rate.join(' | '));ok('sans valeur folle',r.folle.length===0,r.folle.join());ok('à leur place',r.hors.length===0,r.hors.join());ok('pas trop lourds',r.lourd.length===0,r.lourd.join());
+ ok('meubles regroupés',await p.evaluate("(()=>{let m=0;for(const o of View3D.debug.furn){let n=0;o.traverse(x=>{if(x.isMesh)n++});m=Math.max(m,n)}return m})()")<=16);
+ console.log('erreurs',err);await a.close();process.exit(bad||err.length?1:0)
+})().catch(e=>{console.error(e);process.exit(1)});

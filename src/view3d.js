@@ -26,7 +26,7 @@ const View3D = (() => {
   const pt = (x, y, h = 0) => new T.Vector3((x - C.x) / 100, h / 100, (y - C.y) / 100);
 
   async function init() {
-    if (!window.THREE) await loadScript('three.js'); if (!window.Models3D) await loadScript('models3d.js'); if (!window.Ambiance) await loadScript('ambiance.js'); if (!self.BakeCore) await loadScript('bake.js'); if (!window.Lumiere) await loadScript('lumiere.js');
+    if (!window.THREE) await loadScript('three.js'); if (!window.Matieres) await loadScript('matieres.js'); if (!window.Models3D) await loadScript('models3d.js'); if (!window.Ambiance) await loadScript('ambiance.js'); if (!self.BakeCore) await loadScript('bake.js'); if (!window.Lumiere) await loadScript('lumiere.js');
     T = window.THREE; if (ren) return;
     ren = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     mod = window.Models3D(T); ren.setPixelRatio(Math.min(devicePixelRatio, 2)); ren.shadowMap.enabled = true; ren.shadowMap.type = T.PCFShadowMap; ren.toneMapping = T.NeutralToneMapping; ren.toneMappingExposure = 1.04; amb = window.Ambiance(T, mod); lu = window.Lumiere(T, mod, ren, (scene = new T.Scene()), amb); ren.shadowMap.autoUpdate = false; q('#v3s').prepend(ren.domElement);
@@ -34,12 +34,30 @@ const View3D = (() => {
     sun = new T.DirectionalLight('#fff1d8', 2.3); sun.castShadow = true; const big = ren.capabilities.maxTextureSize >= 8192 && !document.body.classList.contains('touch') ? 4096 : 2048; sun.shadow.mapSize.set(big, big); sun.shadow.radius = 2.2; sun.shadow.bias = -.0006; sun.shadow.normalBias = .02; scene.add(sun, sun.target, amb.sky);
     for (const [c, i, p] of [['#dfe9ff', .7, [6, 5, -3]], ['#f7f5f1', .5, [-2, 3, -8]]]) { const l = new T.DirectionalLight(c, i); l.position.set(...p); l.userData.i = i; fills.push(l); scene.add(l); }
     cam = new T.PerspectiveCamera(35, 1, .05, 400); orb = new T.OrbitControls(cam, ren.domElement); Object.assign(orb, { maxPolarAngle: 1.5, minDistance: 1.5, enableDamping: !matchMedia('(prefers-reduced-motion:reduce)').matches, screenSpacePanning: false }); orb.addEventListener('change', () => { dirty = true; });
-    floors = { parquet: tex('parquet'), carrelage: tex('carrelage'), pierre: tex('pierre'), beton: tex('beton') }; covers = { tuile: cover('tuile'), ardoise: cover('ardoise'), zinc: cover('zinc'), herbe: cover('herbe'), grain: cover('grain') }; events();
+    floors = {}; floorsB = {}; for (const k of ['parquet', 'carrelage', 'pierre', 'beton']) { const t = mod.X.sol(k); floors[k] = t.map; floorsB[k] = t.bump; } covers = { tuile: cover('tuile'), ardoise: cover('ardoise'), zinc: cover('zinc'), herbe: cover('herbe'), grain: cover('grain') }; events();
   }
   const tints = {}, tinted = (k, c) => tints[k + c] || (tints[k + c] = Object.assign(mod.mat[k].clone(), { color: new T.Color(c) }));
   const fills = [], wantSky = () => mode === 'walk' || roofOn;
   /* ---------- Belle lumière de la visite ---------- */
-  const lit = () => mode === 'walk' && day.q !== 'simple' && show.ceil, SUNK = 2.2;
+  /* Réunit les morceaux d'un meuble par matière : beaucoup moins d'objets à dessiner.
+     userData.simple : boîtes pour le calcul de lumière ; userData.sp : points où lire la lumière */
+  function fuse(root) {
+    root.updateMatrixWorld(true); const inv = new T.Matrix4().copy(root.matrixWorld).invert(), M = new T.Matrix4(), N3 = new T.Matrix3(), v = new T.Vector3(), by = new Map(), out = [];
+    root.traverse(o => { if (!o.isMesh || o.name === 'ombre' || Array.isArray(o.material)) return; const k = o.material.uuid + o.castShadow + o.receiveShadow; (by.get(k) || by.set(k, []).get(k)).push(o); });
+    for (const L of by.values()) {
+      let n = 0, m = 0; for (const o of L) { const g = o.geometry; n += g.attributes.position.count; m += g.index ? g.index.count : g.attributes.position.count; } const P = new Float32Array(n * 3), Q = new Float32Array(n * 3), S = new Float32Array(n * 3), U = new Float32Array(n * 2), I = new Uint32Array(m), box = []; let a = 0, b = 0;
+      for (const o of L) {
+        const g = o.geometry, A = g.attributes.position, B = g.attributes.normal, C = g.attributes.uv, ix = g.index, bx = g.userData.box, flip = M.multiplyMatrices(inv, o.matrixWorld).determinant() < 0; N3.getNormalMatrix(M); const a0 = a;
+        for (let i = 0; i < A.count; i++, a++) { v.fromBufferAttribute(A, i); if (bx) { const w = v.clone().multiplyScalar(.78).applyMatrix4(M); S[a * 3] = w.x; S[a * 3 + 1] = w.y; S[a * 3 + 2] = w.z; } v.applyMatrix4(M); P[a * 3] = v.x; P[a * 3 + 1] = v.y; P[a * 3 + 2] = v.z; if (!bx) { S[a * 3] = v.x; S[a * 3 + 1] = v.y; S[a * 3 + 2] = v.z; } v.fromBufferAttribute(B, i).applyMatrix3(N3).normalize(); Q[a * 3] = v.x; Q[a * 3 + 1] = v.y; Q[a * 3 + 2] = v.z; if (C) { U[a * 2] = C.getX(i); U[a * 2 + 1] = C.getY(i); } }
+        const c = ix ? ix.count : A.count; for (let i = 0; i < c; i += 3) { const p = [0, 1, 2].map(k => a0 + (ix ? ix.getX(i + k) : i + k)); I[b++] = p[0]; I[b++] = flip ? p[2] : p[1]; I[b++] = flip ? p[1] : p[2]; }
+        if (!g.userData.skip && !o.material.transparent && !o.material.alphaTest) { if (bx) { const c8 = [0, 1, 2, 3, 4, 5, 6, 7].map(q => { v.set((q & 1 ? 1 : -1) * bx[0] * .485, (q & 2 ? 1 : -1) * bx[1] * .485, (q & 4 ? 1 : -1) * bx[2] * .485).applyMatrix4(M); return [v.x, v.y, v.z]; }); for (const [x, y, z, w] of [[0, 4, 6, 2], [1, 3, 7, 5], [0, 1, 5, 4], [2, 6, 7, 3], [0, 2, 3, 1], [4, 5, 7, 6]]) { const R = flip ? [x, z, y, x, w, z] : [x, y, z, x, z, w]; for (const r of R) box.push(...c8[r]); } } else for (let i = b - c; i < b; i++) box.push(P[I[i] * 3], P[I[i] * 3 + 1], P[I[i] * 3 + 2]); }
+      }
+      const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(P, 3)); g.setAttribute('normal', new T.BufferAttribute(Q, 3)); g.setAttribute('uv', new T.BufferAttribute(U, 2)); g.setIndex(new T.BufferAttribute(n > 65535 ? I : new Uint16Array(I), 1)); g.userData = { simple: new Float32Array(box), sp: S };
+      const o = new T.Mesh(g, L[0].material); o.castShadow = L[0].castShadow; o.receiveShadow = L[0].receiveShadow; out.push(o);
+    }
+    for (const L of by.values()) for (const o of L) { o.geometry.dispose(); o.removeFromParent(); } for (const o of out) root.add(o);
+  }
+  let floorsB = {}; const lit = () => mode === 'walk' && day.q !== 'simple' && show.ceil, SUNK = 2.2;
   function chip(p) { const c = q('#v3k'); busyP = p; c.hidden = p < 0; if (p >= 0) c.textContent = `Calcul de la lumière ${Math.round(p * 100)} %`; }
   const lightKey = K => [K.L.i, day.q, day.s, day.h, JSON.stringify(show.cats), show.doors, JSON.stringify({ ...doc, cur: 0 })].join('|');
   // relance le calcul si quelque chose a changé ; le niveau visité d'abord
@@ -62,7 +80,7 @@ const View3D = (() => {
     if (day.q === 'superbe') { if (i !== room3 && U.gOn.value >= 1 && (i < 0 || d <= .08 * w[1])) { room3 = i; lu.reflect(K, i, K.L.z, pt, c => amb.sky.position.copy(c)); move = true; } } else U.gRef.value = 0; return move;
   }
   // sols : relief des joints et brillance, plus marqués quand la belle lumière est active
-  function floorLook() { const on = day.q !== 'simple'; for (const L of LV) L.floors.forEach((o, i) => { const k = L.kinds[i], m = o.material; m.bumpMap = on ? floors[k] : null; m.bumpScale = { parquet: 1.1, carrelage: 1.3, pierre: 1.1, beton: .5 }[k]; m.roughness = on ? { parquet: .42, carrelage: .2, pierre: .5, beton: .55 }[k] : k === 'parquet' ? .6 : .4; m.needsUpdate = true; }); }
+  function floorLook() { const on = day.q !== 'simple'; for (const L of LV) L.floors.forEach((o, i) => { const k = L.kinds[i], m = o.material; m.bumpMap = on ? floorsB[k] : null; m.bumpScale = { parquet: 1, carrelage: 1.4, pierre: 2, beton: .5 }[k]; m.roughness = on ? { parquet: .42, carrelage: .2, pierre: .5, beton: .55 }[k] : k === 'parquet' ? .6 : .4; m.needsUpdate = true; }); }
   function setQuality(v) { const was = day.q; day.q = v; ren.setPixelRatio(Math.min(devicePixelRatio, v === 'superbe' ? 1.6 : 2)); if (v !== 'superbe') lu.free(); lu.U.gRef.value = 0; room3 = -2; floorLook(); size(); if (was !== v && mode === 'walk') buildWalls(); else apply(); }
   // soleil, ciel et reflets selon l'orientation du plan, la saison et l'heure
   function lighting() {
@@ -91,15 +109,6 @@ const View3D = (() => {
     }
     commit(); buildWalls(); if (roofG) buildRoof(); apply(); wallUI();
   }
-  function tex(kind) {
-    const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = c.height = 512; let s = 11; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647;
-    if (kind === 'parquet') for (let r = 0; r < 8; r++) for (let i = -1; i < 3; i++) {
-      const x = i * 256 + (r * 97) % 256, y = r * 64; g.fillStyle = `hsl(${31 + rnd() * 4} ${42 + rnd() * 8}% ${64 + rnd() * 9}%)`; g.fillRect(x, y, 256, 64); g.strokeStyle = 'rgba(110,70,30,.10)';
-      for (let k = 0; k < 6; k++) { const v = y + 6 + rnd() * 52; g.beginPath(); g.moveTo(x + 4, v); g.bezierCurveTo(x + 80, v + 5 * rnd(), x + 170, v - 5 * rnd(), x + 252, v); g.stroke(); } g.strokeStyle = 'rgba(80,50,20,.38)'; g.strokeRect(x, y, 256, 64);
-    } else if (kind === 'carrelage') { g.fillStyle = '#b9c6d0'; g.fillRect(0, 0, 512, 512); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { g.fillStyle = `hsl(205 24% ${87 + rnd() * 4}%)`; g.fillRect(i * 128 + 2, j * 128 + 2, 124, 124); } } else if (kind === 'pierre') { g.fillStyle = '#c3baa9'; g.fillRect(0, 0, 512, 512); for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { g.fillStyle = `hsl(${38 + rnd() * 6} ${20 + rnd() * 8}% ${80 + rnd() * 6}%)`; g.fillRect(i * 512 / 3 + 1.5, j * 512 / 3 + 1.5, 512 / 3 - 3, 512 / 3 - 3); } } else { g.fillStyle = '#c4c7cb'; g.fillRect(0, 0, 512, 512); for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(${rnd() > .5 ? '255,255,255' : '70,75,85'},.10)`; g.fillRect(rnd() * 512, rnd() * 512, 2 + rnd() * 4, 2 + rnd() * 3); } }
-    const t = new T.CanvasTexture(c), k = kind === 'parquet' ? 160 : kind === 'pierre' ? 135 : 120; t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(1 / k, 1 / k); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t;
-  }
-
   // textures claires, teintées par la couleur de la matière
   function cover(kind) {
     const c = document.createElement('canvas'), g = c.getContext('2d'), N = 512; c.width = c.height = N; let s = 7; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647, grey = v => `rgb(${v},${v},${v})`; g.fillStyle = '#fff'; g.fillRect(0, 0, N, N);
@@ -221,7 +230,7 @@ const View3D = (() => {
       if (i) { const sl = new T.Mesh(new T.ExtrudeGeometry(toShape(o, hs), { depth: SLAB, bevelEnabled: false }), mat.mur); sl.rotation.x = -Math.PI / 2; sl.position.y = -SLAB; sl.castShadow = sl.receiveShadow = true; L.g.add(sl); }
     }
     for (const it of doc.items) {
-      const o = new T.Group(), s = new T.Group(); o.position.set(it.x, 0, it.y); o.rotation.y = -it.rot * Math.PI / 180; if (it.flip) o.scale.x = -1; s.position.z = -it.h / 2; o.add(s); L.g.add(o); o.userData.cat = FU.all[it.type].cat; furn.push(o); mod.F[it.type](s, it.w, it.h, L.H, L.H); const tint = Couleurs.mats(it); if (tint) s.traverse(m => { for (const k in tint) if (m.material === mat[k]) { m.material = tinted(k, tint[k]); break; } }); if (!FU.all[it.type].low && it.type !== 'piscine' && it.type !== 'mezzanine') amb.under(o, it.w, it.h); s.traverse(m => { if (m.material === mat.verre) m.castShadow = false; });
+      const o = new T.Group(), s = new T.Group(); o.position.set(it.x, 0, it.y); o.rotation.y = -it.rot * Math.PI / 180; if (it.flip) o.scale.x = -1; s.position.z = -it.h / 2; o.add(s); L.g.add(o); o.userData.cat = FU.all[it.type].cat; furn.push(o); mod.F[it.type](s, it.w, it.h, L.H, L.H); const tint = Couleurs.mats(it); if (tint) s.traverse(m => { for (const k in tint) if (m.material === mat[k]) { m.material = tinted(k, tint[k]); break; } }); if (!FU.all[it.type].low && it.type !== 'piscine' && it.type !== 'mezzanine') amb.under(o, it.w, it.h); s.traverse(m => { if (m.material === mat.verre) m.castShadow = false; }); fuse(s);
       const stair = FU.all[it.type].cat === 'Escaliers' && it.type !== 'trappe'; if (stair || ['poteau', 'gaine', 'cloture', 'grillage', 'muret', 'haie', 'abri'].includes(it.type)) L.blocks.push(it); if (stair) L.stairs.push(corners(it, -1));
     }
     const cm = new T.MeshStandardMaterial({ color: '#fbfaf7', side: T.DoubleSide, emissive: '#fbfaf7', emissiveIntensity: .28 });
@@ -254,17 +263,17 @@ const View3D = (() => {
         const a = Math.max(s, o.pos - o.w / 2), b = Math.min(l, o.pos + o.w / 2), h0 = sillOf(o), h1 = Math.min(H - 5, HW, h0 + high(o)); if (h1 - h0 <= 10) continue; part(s, a, 0, H); part(a, b, 0, h0); part(a, b, h1, H); s = b;
         const X = openingXf(o), e = new T.Group(), W = o.w / 2, t = w.t / 2, D = Math.min(h1, top), P = mat.porte; e.position.set(X.x, 0, X.y); e.rotation.y = -Math.atan2(d.y, d.x); e.scale.set(o.fh ? -1 : 1, 1, o.fs ? -1 : 1); shell.add(e); doors.push(e);
         if (o.kind === 'passage') continue; const glass = o.kind === 'fenetre' || o.kind === 'baie', f = glass ? 4 : t + 1;
-        box(e, P, -W, -f, -W + 5, f, h0, D); box(e, P, W - 5, -f, W, f, h0, D); if (h1 <= top && (h1 < HW || glass)) box(e, P, -W + 5, -f, W - 5, f, h1 - 5, h1);
-        if (glass) { if (h0) box(e, P, -W + 5, -f, W - 5, f, h0, Math.min(h0 + 5, top)); box(e, mat.verre, -W + 5, -.5, W - 5, .5, h0 + (h0 ? 5 : 0), Math.min(h1 - 5, top)); if (o.w > 80) box(e, P, -3, -f, 3, f, h0, D); continue; }
-        const side = k => inRoom({ x: X.x + n.x * k * (t + 12), y: X.y + n.y * k * (t + 12) }), ext = g.rooms.length && side(1) !== side(-1), m = ext ? mat.entree : P, E = Math.min(h1 - 4, top), knob = (x, y) => { if (E > 108) for (const k of [-4, 4]) cyl(e, mat.metal, x + (o.kind === 'coulissante' ? 0 : k), y + (o.kind === 'coulissante' ? k * .8 : 0), 2, 98, 104); };
-        if (o.kind === 'porte') { box(e, m, -W, t, -W + 4, t + o.w - 1, 1, E); knob(-W + 2, t + o.w - 9); }
-        if (o.kind === 'double') { box(e, m, -W, t, -W + 4, t + W - 1, 1, E); box(e, m, W - 4, t, W, t + W - 1, 1, E); knob(-W + 2, t + W - 8); knob(W - 2, t + W - 8); }
+        if (glass) { mod.fenetre(e, W, h0, h1, top, t, o.kind === 'baie'); continue; }
+        box(e, P, -W, -f, -W + 3, f, h0, D); box(e, P, W - 3, -f, W, f, h0, D); if (h1 <= top && h1 < HW) box(e, P, -W + 3, -f, W - 3, f, h1 - 3, h1); mod.chambranle(e, W, t, h1, top);
+        const side = k => inRoom({ x: X.x + n.x * k * (t + 12), y: X.y + n.y * k * (t + 12) }), ext = g.rooms.length && side(1) !== side(-1), m = ext ? mat.entree : P, E = Math.min(h1 - 3.6, top), ok = h1 - 3.6 <= top;
+        if (o.kind === 'porte') mod.vantail(e, m, -W + 3, -W + 7, t + 1.4, t + o.w - 5, E, ok, ext, 1);
+        if (o.kind === 'double') { mod.vantail(e, m, -W + 3, -W + 7, t + 1.4, t + W - 2, E, ok, ext, 1); mod.vantail(e, m, W - 7, W - 3, t + 1.4, t + W - 2, E, ok, ext, 1); }
         if (o.kind === 'coulissante') { box(e, m, -W + o.w * .55, t + 2, -W + o.w * 1.55, t + 6, 1, E); box(e, mat.metal, -W, t + 1, -W + o.w * 1.6, t + 4, h1, Math.min(h1 + 5, top)); }
       }
       part(s, l, 0, H);
     }
     for (const Q of g.fills) { const z = Math.max(...Q.ws.map(wallH)); prism(shell, Q, 0, Math.min(z, top), mat.mur, z >= top ? cap : mat.mur); }
-    shell.traverse(m => { if (m.material === mat.verre) m.castShadow = false; }); // le soleil passe par les vitres
+    for (const e of doors) if (e.parent === shell) fuse(e); shell.traverse(m => { if (m.material === mat.verre) m.castShadow = false; }); // le soleil passe par les vitres
     const gi = lit() ? lu.level(L, g.rooms, g.rooms.map(r => { const c = L.cov.find(c => G.inside(r.label, c.P)); return !c || (!Toits.custom() && c.k && doc.roofs[c.k - 1].type === 'aucun') ? 0 : c.top; }), L.below, L.stairs, p => { const r = roofR.find(r => r.S.every(f => f(p) >= 0)); return r ? r.h(p) - L.z : 1e9; }) : null; const kinds = new Map(g.rooms.map(r => [r, floorOf(r)])); amb.dress(shell, { gi, H, top, walk: mode === 'walk' && show.ceil, low: L.i ? SLAB : 0, F: amb.faces(H, high, sillOf), facade: Murs.clean(doc.facade), plinth: r => kinds.get(r) !== 'beton' }); trim(shell, L);
   }
   /* ---------- Pièces : étiquettes et point de départ de la visite ---------- */
