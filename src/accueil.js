@@ -19,7 +19,7 @@ const Accueil = (() => {
   async function gather() {
     const cloud = Sync.on ? Sync.plans.map(p => ({ k: 'c:' + p.id, src: 'cloud', id: p.id, name: p.name || 'Plan', time: p.updated, data: p.data, from: p.device === 'android' ? 'téléphone' : 'PC', p })) : [];
     let files = []; try { const r = await native.recents(); if (Array.isArray(r)) files = r; } catch (e) { console.warn(e); }
-    files = files.map(f => { let id = ''; try { id = JSON.parse(f.data).id; } catch (e) { /* vignette vide */ } return { k: 'f:' + f.path, src: 'file', id, path: f.path, name: base(f.path), time: f.time, data: f.data, from: android() ? 'cet appareil' : 'fichier' }; });
+    files = files.map(f => { let id = ''; try { id = JSON.parse(f.data).id; if (!goodId(id)) id = fileId(f.path); } catch (e) { /* vignette vide */ } return { k: 'f:' + f.path, src: 'file', id, path: f.path, name: base(f.path), time: f.time, data: f.data, from: android() ? 'cet appareil' : 'fichier' }; });
     files = files.filter(f => f.path !== filePath && !cloud.some(c => c.id === f.id && c.name === f.name)); const cur = full(doc);
     return [...(cur ? [{ k: 'cur', src: 'cur', id: doc.id, name: doc.name, d: doc }] : []), ...[...cloud.filter(c => !(cur && doc.cloud && c.id === doc.id)), ...files].sort((a, b) => b.time - a.time)];
   }

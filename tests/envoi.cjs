@@ -31,5 +31,12 @@ serve(8080,(u,b,rep,r)=>{
   ok('modification du téléphone reçue',await until(()=>ev("doc.texts.some(t=>t.text==='du téléphone')"),20000),await txt('#toast'));
   await ev("save()");ok('« Enregistrer » confirme la réception',await until(async()=>(await txt('#toast'))==='Plan enregistré et synchronisé'),await txt('#toast'));
   await p.click('#sync');ok('fenêtre : 1 plan',/1 plan synchronisé/.test(await txt('.sdlg')),await txt('.sdlg p b'));await p.screenshot({path:path.join(SHOT,'envoi-ok.png')});
+  // plan des premières versions : ni identifiant, ni étage rangé dans Firebase (cas réel de Thomas)
+  const ancien=async(chemin)=>{base.clear();await ev(`(()=>{example();doc.name='Ancien plan';addLevel('ext');const s=JSON.parse(localStorage.getItem('kp'));delete s.doc.id;delete s.doc.cloud;s.doc.name='Ancien plan';s.filePath=${JSON.stringify(chemin)};s.dirty=${!chemin};window.addEventListener('beforeunload',()=>localStorage.setItem('kp',JSON.stringify(s)))})()`);await p.reload();await p.waitForTimeout(2500);await ev('Accueil.close()')};
+  await ancien(null);ok('ancien plan : identifiant créé',await ev("typeof doc.id==='string'&&doc.id.length>=8"),String(await ev('doc.id')));
+  await p.click('#save');ok('ancien plan : envoyé avec Enregistrer',await until(()=>base.size===1),'base '+base.size+' | '+await txt('#sync'));
+  await ev("doc.items.push({id:nid(),type:'plante',x:300,y:300,w:55,h:55,rot:0,flip:false,label:''});commit()");await p.click('#undo');await wait(4000);ok('annuler ne détache pas le plan de la synchro',await ev('doc.cloud')===true&&(await txt('#sync')).includes('Synchronisé'),await txt('#sync'));
+  await ancien(path.join(T,'Ancien.koaplan'));ok('ancien fichier : envoyé tout seul',await until(()=>base.size===1),'base '+base.size);const i1=await ev('doc.id');
+  await ancien(path.join(T,'Ancien.koaplan'));await until(()=>base.size===1);ok('ancien fichier rouvert : même identifiant, pas de doublon',i1&&i1===await ev('doc.id'),i1);
   console.log('erreurs',err);await a.close();process.exit(bad||err.length?1:0);
 })().catch(e=>{console.error(e);process.exit(1)});

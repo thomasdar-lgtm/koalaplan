@@ -102,7 +102,7 @@ let auth = null, db = null, user = null, online = navigator.onLine, timer = 0, s
   // dire : prévenir quand Firebase a vraiment reçu le plan
   function push(now, dire) {
     annonce = annonce || !!dire;
-    clearTimeout(timer); if (!user || !doc.cloud || !doc.id) return;
+    clearTimeout(timer); if (!user || !doc.cloud) return; if (!goodId(doc.id)) { doc.id = newId(); lastSnap = JSON.stringify(doc); autosave(); }
     timer = setTimeout(() => {
       if (!user || !doc.cloud) return; const data = JSON.stringify({ app: 'koalaplan', ...doc });
       if (data === sent && envoye()) { if (annonce) toast('Plan enregistré et synchronisé'); annonce = false; badge(); return; }

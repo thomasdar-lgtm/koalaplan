@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = '1.19.7';
+const APP_VERSION = '1.19.8';
 const G = window.Geo, FU = window.Furniture;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -17,6 +17,10 @@ const ROOM_NAMES = ['Séjour', 'Cuisine', 'Chambre', 'Salle de bain', 'WC', 'Ent
 
 /* ---------- Document ---------- */
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+const goodId = v => typeof v === 'string' && v !== 'undefined' && /^[\w-]{8,64}$/.test(v); // les plans d'avant la 1.7 n'ont pas d'identifiant
+// identifiant tiré du chemin : un ancien fichier garde le même à chaque ouverture, sans doublon dans la synchro
+const fileId = p => { let a = 2166136261, b = 5381; for (const c of String(p).toLowerCase()) { const n = c.codePointAt(0); a = Math.imul(a ^ n, 16777619) >>> 0; b = (Math.imul(b, 33) + n) >>> 0; } return 'fichier-' + a.toString(36) + b.toString(36); };
+const readDoc = (o, p) => { const d = sanitize(o); if (p && !goodId(o.id)) d.id = fileId(p); return d; };
 const blank = () => ({ v: 1, id: newId(), name: 'Nouveau plan', walls: [], openings: [], items: [], dims: [], texts: [], names: [] });
 let doc = blank(), filePath = null, dirty = false;
 let undoS = [], redoS = [], lastSnap = JSON.stringify(doc);
@@ -30,7 +34,7 @@ function sanitize(o) {
   const arr = a => (Array.isArray(a) ? a : []);
   const tint = c => (TINTS.includes(c) ? c : TINTS[0]);
   const d = blank();
-  d.id = /^[\w-]{8,64}$/.test(o.id) ? o.id : newId(); if (o.cloud) d.cloud = true;
+  d.id = goodId(o.id) ? o.id : newId(); if (o.cloud) d.cloud = true;
   d.name = String(o.name || 'Plan').slice(0, 120);
   if (o.roof) d.roof = Roof.clean(o.roof); if (arr(o.roofs).length) d.roofs = o.roofs.slice(0, 5).map(Roof.clean); if (Array.isArray(o.toits)) d.toits = o.toits.slice(0, 40).map(PansGeo.clean).filter(Boolean); if (Roof.GROUNDS[o.site] && o.site !== 'neutre') d.site = o.site; if (Object.hasOwn(Styles.all, o.style) && o.style !== 'simple') d.style = o.style; if (Murs.clean(o.facade)) d.facade = Murs.clean(o.facade); const nord = Math.round(num(o.nord)) % 360; if (nord > 0) d.nord = nord;
   Object.assign(d, sanLevel(o, num, pt, arr, tint));
@@ -120,7 +124,8 @@ function setDirty(v) {
 function autosave() { try { localStorage.setItem('kp', JSON.stringify({ doc, filePath, dirty })); } catch (e) { toast('Sauvegarde automatique impossible'); } }
 function timeTravel(from, to) {
   if (!from.length) return; View3D.close();
-  cancelDraw(); to.push(lastSnap); lastSnap = from.pop(); doc = JSON.parse(lastSnap); cache = null; sel = null;
+  cancelDraw(); to.push(lastSnap); lastSnap = from.pop(); { const { id, cloud } = doc; doc = JSON.parse(lastSnap); doc.id = id; if (cloud) doc.cloud = true; else delete doc.cloud; lastSnap = JSON.stringify(doc); } cache = null; Sync.changed(); // annuler ne détache pas le plan de la synchro
+  sel = null;
   setDirty(true); autosave(); render(); panel();
 }
 function loadDoc(d, path, isDirty) {
@@ -976,7 +981,7 @@ async function save(as) {
 }
 async function okToLeave() { if (!dirty || !doc.walls.length && !doc.items.length && !doc.texts.length) return true; const a = await native.confirmUnsaved(); return a === 'discard' || a === 'save' && await save(); }
 function openCloud(p) { try { const d = sanitize(JSON.parse(p.data)); d.id = p.id; d.cloud = true; d.name = p.name || d.name; loadDoc(d, null); Sync.opened(p); return true; } catch (e) { toast('Ouverture impossible : plan illisible'); } }
-function openData(f) { try { const d = sanitize(JSON.parse(f.data)); d.name = base(f.path); loadDoc(d, f.path); return true; } catch (e) { toast('Ouverture impossible : ' + (e instanceof SyntaxError ? 'fichier illisible' : e.message)); } }
+function openData(f) { try { const d = readDoc(JSON.parse(f.data), f.path); d.name = base(f.path); loadDoc(d, f.path); return true; } catch (e) { toast('Ouverture impossible : ' + (e instanceof SyntaxError ? 'fichier illisible' : e.message)); } }
 async function newDoc() { if (await okToLeave()) loadDoc(blank()); }
 function sheetSVG(dims = showDims) { const S = style(); return `<style>${CSS}${S.css}</style><defs>${S.defs}</defs><g class="ps-${styleKey()}">${planSVG({ dims })}</g>`; }
 async function exportPNG() {
@@ -1085,7 +1090,7 @@ verLabel('');
 native.onOpenExternal(async f => { if (await okToLeave() && openData(f)) Accueil.close(); });
 (async () => {
   let back = false;
-  try { const s = JSON.parse(localStorage.getItem('kp') || 'null'); if (s && s.doc) { loadDoc(sanitize(s.doc), s.filePath, s.dirty); back = true; } } catch (e) { toast('Dernier plan illisible'); }
+  try { const s = JSON.parse(localStorage.getItem('kp') || 'null'); if (s && s.doc) { loadDoc(readDoc(s.doc, s.filePath), s.filePath, s.dirty); back = true; } } catch (e) { toast('Dernier plan illisible'); }
   if (!back) loadDoc(blank());
   Sync.init();
   const f = await native.initialFile();
