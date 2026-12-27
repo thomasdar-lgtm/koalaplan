@@ -11,6 +11,8 @@ def nodes():
     gel = [n.get('text') for n in nn if "isn't responding" in (n.get('text') or '')]
     if gel: # « ne répond pas » : la nôtre (émulateur lent, compté LENT plus bas) ou l'écran d'accueil de l'émulateur posé devant
         print('attendre :', gel[0])
+        if 'Koalaplan' not in gel[0]: # l'écran d'accueil figé revient sans fin : on l'arrête, la fenêtre part avec lui et notre appli reste devant
+            sh('shell', 'am', 'force-stop', 'com.google.android.apps.nexuslauncher'); time.sleep(3); return []
         for n in nn:
             if n.get('text') == 'Wait':
                 a, b, c, d = map(int, re.findall(r'\d+', n.get('bounds'))); sh('shell', 'input', 'tap', str((a + c) // 2), str((b + d) // 2)); time.sleep(2)
