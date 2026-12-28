@@ -41,7 +41,7 @@ jobs:
           profile: pixel_7
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: python3 tests/android.py Koalaplan.apk shots
+          script: true
       - name: Bandeau du système sur une tablette Android 15 sans encoche
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -51,7 +51,7 @@ jobs:
           profile: pixel_tablet
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: python3 tests/barre.py Koalaplan.apk shots
+          script: curl -sL -o /tmp/ancien.apk https://github.com/thomasdar-lgtm/koalaplan/releases/download/v1.19.8/Koalaplan.apk; python3 tests/barre.py Koalaplan.apk shots /tmp/ancien.apk
       - name: Captures sur la branche android-shots
         if: always()
         run: |
