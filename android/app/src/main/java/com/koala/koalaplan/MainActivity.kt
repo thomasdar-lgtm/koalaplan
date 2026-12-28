@@ -12,9 +12,13 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
+import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewClientCompat
 import kotlinx.coroutines.MainScope
@@ -42,7 +46,18 @@ class MainActivity : ComponentActivity() {
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
             .build()
         web = WebView(this)
-        setContentView(web)
+        // l'interface tient entre le bandeau du haut et la barre du bas, sur tous les écrans ; les marges sont
+        // consommées ici pour que la page n'en rajoute pas (la WebView ne lui signale que l'encoche, pas le bandeau)
+        val cadre = FrameLayout(this)
+        cadre.setBackgroundColor(0xFF00071A.toInt())
+        cadre.addView(web, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        ViewCompat.setOnApplyWindowInsetsListener(cadre) { v, insets ->
+            val m = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
+            v.setPadding(m.left, m.top, m.right, m.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+        setContentView(cadre)
         web.setBackgroundColor(0xFF00071A.toInt())
         with(web.settings) {
             javaScriptEnabled = true
